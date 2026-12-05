@@ -1,0 +1,26 @@
+# build
+build/
+dist/
+*.spec
+__pycache__/
+*.pyc
+.venv/
+
+# bí mật / dữ liệu máy – không bao giờ commit
+config.json
+*.env
+nhat_ky*.txt
+
+# thư mục build cục bộ (exe + hướng dẫn)
+release/
+
+# AgentKit / Claude Code: công cụ cục bộ của người phát triển, KHÔNG đưa lên git
+.claude/
+.agentkit/
+.agents/
+plans/
+CLAUDE.md
+AGENTS.md
+.ck.json
+.ckignore
+.mcp.json

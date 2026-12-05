@@ -1,0 +1,9 @@
+#!/bin/sh
+# Git pre-commit hook: chặn commit nếu thấy token/bí mật. Cài bằng scripts\cai_hook_git.bat
+if command -v uv >/dev/null 2>&1; then
+  exec uv run --no-project --python 3.12 python scripts/check_secrets.py
+elif [ -x "$HOME/.local/bin/uv.exe" ]; then
+  exec "$HOME/.local/bin/uv.exe" run --no-project --python 3.12 python scripts/check_secrets.py
+else
+  exec python scripts/check_secrets.py
+fi
