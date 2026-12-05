@@ -18,4 +18,4 @@ trong `%APPDATA%\NhacTinFanpage\config.json`, và **không bao giờ** có trong
 ## Báo lỗ hổng bảo mật
 
 Đừng mở issue công khai. Hãy dùng **Security → Report a vulnerability** (GitHub private vulnerability reporting)
-của repo này, mô tả lỗi và cách tái hiện, **không kèm token thật**.
+của repo này, hoặc email tác giả <quocbaoit0808@gmail.com>. Mô tả lỗi và cách tái hiện, **không kèm token thật**.

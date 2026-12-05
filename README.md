@@ -38,7 +38,7 @@ NhacTinFanpage/
 8. [Bảo mật](#bảo-mật)
 9. [Nhật ký và xử lý sự cố](#nhật-ký-và-xử-lý-sự-cố)
 10. [Phát triển và phát hành](#phát-triển-và-phát-hành)
-11. [Giấy phép](#giấy-phép)
+11. [Tác giả và giấy phép](#tác-giả-và-giấy-phép)
 
 ---
 
@@ -275,7 +275,8 @@ Mỗi lần đếm thường chỉ tốn **1 lệnh**. Đếm mỗi 10 phút tro
 nhac-tin-fanpage/
 ├── src/
 │   ├── core.py               # logic: Facebook, Zalo, đếm tin, vòng theo dõi (không phụ thuộc giao diện)
-│   └── fanpage_alert.pyw     # giao diện tkinter, 1 bản mỗi máy, nhật ký, hướng dẫn
+│   ├── help_page.py          # trang Hướng dẫn (nút Hướng dẫn trong app + HUONG_DAN.html)
+│   └── fanpage_alert.pyw     # giao diện tkinter, 1 bản mỗi máy, nhật ký
 ├── tests/
 │   └── test_core.py          # unittest cho core (có server HTTP giả lập, không cần mạng)
 ├── scripts/
@@ -325,7 +326,9 @@ Trên máy nhân viên, mở bản exe mới thì app hỏi rồi thay bản đa
 
 Một bản chạy giữ cổng `127.0.0.1:47811` làm khoá. Bản mở sau gửi lệnh `VERSION`, `SHOW <bản>` hoặc `QUIT <bản> <khoá>` qua cổng này. Bản đang chạy chỉ chịu tắt khi bản mới có số phiên bản lớn hơn **và** gửi đúng khoá trong `%APPDATA%\NhacTinFanpage\instance.key` (tạo ngẫu nhiên cho từng người dùng Windows), nên chương trình hay người dùng khác trên cùng máy không tắt ngầm được app.
 
-## Giấy phép
+## Tác giả và giấy phép
+
+Tác giả: **Bảo** · <quocbaoit0808@gmail.com>. Góp ý, báo lỗi: mở [issue](../../issues) hoặc gửi email.
 
 Phát hành theo giấy phép **MIT**, xem [LICENSE](LICENSE). Bạn được dùng, sửa và phân phối miễn phí, kể cả cho mục đích thương mại.
 

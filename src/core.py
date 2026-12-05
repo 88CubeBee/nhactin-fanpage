@@ -14,7 +14,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.0.1"
 
 
 def version_tuple(v):
@@ -501,122 +501,7 @@ def friendly_error(e):
     return "Có lỗi không lường trước. App sẽ tự thử lại.", None
 
 
-HELP_HTML = """<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Hướng dẫn – Nhắc tin Fanpage</title>
-<style>
-*{box-sizing:border-box}
-body{font-family:"Segoe UI",Arial,sans-serif;margin:0;background:#f6f7f9;color:#1f2937;line-height:1.5}
-.wrap{max-width:720px;margin:0 auto;padding:20px 16px 40px}
-h1{font-size:20px;margin:0 0 4px}
-.sub{color:#6b7280;margin:0 0 16px;font-size:14px}
-.tabs{display:flex;gap:8px;margin-bottom:16px}
-.tab{flex:1;padding:12px;border:2px solid #d1d5db;border-radius:10px;background:#fff;font-size:15px;
-     font-weight:600;cursor:pointer;text-align:center}
-.tab.on{border-color:#f97316;background:#fff7ed;color:#c2410c}
-.panel{display:none}.panel.on{display:block}
-.card{background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:12px 16px;margin-bottom:12px}
-.card h2{font-size:15px;margin:0 0 6px}
-details{background:#fff;border:1px solid #e5e7eb;border-radius:10px;margin-bottom:8px}
-summary{cursor:pointer;padding:11px 14px;font-weight:600;list-style:none}
-summary::-webkit-details-marker{display:none}
-summary:before{content:"▸ ";color:#f97316}
-details[open] summary:before{content:"▾ "}
-details>div{padding:0 16px 12px 30px}
-.tag{display:inline-block;background:#fee2e2;color:#b91c1c;border-radius:6px;padding:0 6px;
-     font-size:12px;font-weight:700;margin-right:6px}
-code{background:#f3f4f6;padding:1px 5px;border-radius:4px}
-ol,ul{margin:6px 0;padding-left:20px}li{margin:3px 0}
-.msg{font-family:Consolas,monospace;background:#f9fafb;border-left:3px solid #f97316;padding:6px 10px;
-     white-space:pre;font-size:13px;margin:6px 0}
-.note{color:#6b7280;font-size:13px}
-</style></head><body><div class="wrap">
-<h1>🚩 Nhắc tin Fanpage – Hướng dẫn</h1>
-<p class="sub">Chọn đúng phần của bạn. Bấm vào từng mục để mở.</p>
-<div class="tabs">
-  <button class="tab on" onclick="show('nv',this)">👤 Nhân viên</button>
-  <button class="tab" onclick="show('ql',this)">🔑 Người quản lý</button>
-</div>
-
-<div id="nv" class="panel on">
-  <div class="card"><h2>Mỗi ngày</h2>
-    Không cần làm gì: mở máy là app tự chạy, nằm ở <b>icon lá cờ</b> góc phải cạnh đồng hồ
-    (không thấy thì bấm mũi tên <b>^</b>).<br>
-    🟧 đang theo dõi · 🟥 có tin chưa đọc · ⬜ đang tắt. Bấm vào icon để mở cửa sổ.
-  </div>
-  <div class="card"><h2>Đọc tin nhắc trên Zalo</h2>
-    <div class="msg">🚩 Shop ABC | 09:26 (Nhắc lần 2)
-🔹 Khách chờ trả lời: 2
-🔹 Lượt nhắn chưa đọc: 3
-🔸 Chờ từ 09:16 (10 phút)</div>
-    <span class="note">Lượt nhắn: khách nhắn nhiều tin liên tiếp trong 15 phút = 1 lượt.
-    Trả lời hết → app báo ✅ và thôi nhắc.</span>
-  </div>
-
-  <p class="note" style="margin:16px 0 8px">App báo lỗi kèm “Mục số mấy” → mở đúng mục đó:</p>
-  <details><summary><span class="tag">Mục 1</span>Token Facebook không còn dùng được</summary><div>
-    Báo quản lý: <i>“token hỏng (Mục 1)”</i>. Nhận token mới → dán vào ô <b>Page Token</b>
-    → <b>Kiểm tra</b> → <b>Lưu cài đặt</b>.</div></details>
-  <details><summary><span class="tag">Mục 2</span>Token còn thiếu quyền</summary><div>
-    Báo quản lý: <i>“token thiếu quyền (Mục 2)”</i>. Nhận token mới → dán → <b>Kiểm tra</b> → <b>Lưu cài đặt</b>.</div></details>
-  <details><summary><span class="tag">Mục 3</span>Page ID không đúng</summary><div>
-    Xem lại ô <b>Page ID</b>: đủ số, không thừa dấu cách. Vẫn sai → báo quản lý <i>“Mục 3”</i>.</div></details>
-  <details><summary><span class="tag">Mục 4</span>Zalo: không gửi được / thêm nơi nhận</summary><div>
-    <b>Không gửi được:</b> bấm <b>Hiện</b> xem Token bot Zalo có thừa dấu cách → <b>Gửi thử Zalo</b>.
-    Vẫn lỗi → báo quản lý <i>“Mục 4”</i>.<br><br>
-    <b>Thêm nơi nhận</b> (chat riêng hoặc nhóm):
-    <ol><li>Bấm <b>Lấy ID…</b> – app nghe 2 phút.</li>
-    <li>Chat riêng: nhắn bot <code>toi</code>. Trong nhóm: gõ <code>@</code> → <b>chọn bot</b> (tên chuyển xanh)
-        → gõ <code>nhom A</code>.</li>
-    <li>Sửa ô <b>Đặt tên</b> → tick → <b>Thêm nơi đã tick</b> (lưu ngay).</li></ol>
-    <b>Quên ID là nơi nào:</b> chọn dòng → <b>Gửi thử</b> → xem tin hiện ở đâu → <b>Đổi tên</b>.</div></details>
-  <details><summary><span class="tag">Mục 5</span>Mất mạng</summary><div>
-    Không cần làm gì. App tự thử lại sau 2 phút.</div></details>
-  <details><summary><span class="tag">Mục 6</span>Facebook tạm giới hạn</summary><div>
-    Không cần làm gì, app tự giãn rồi trở lại. Gặp thường xuyên → báo quản lý.</div></details>
-  <p class="note">Vẫn không xử lý được: gửi quản lý file <code>nhat_ky.txt</code> trong <code>%APPDATA%\\NhacTinFanpage</code>.</p>
-</div>
-
-<div id="ql" class="panel">
-  <div class="card"><h2>Nguyên tắc</h2>
-    Token và Page ID <b>chỉ quản lý tạo và đưa</b>. App không tự tạo, chỉ dùng và <b>Kiểm tra</b>.
-    Token lưu trên từng máy (<code>%APPDATA%\\NhacTinFanpage</code>), không nằm trong app.</div>
-  <details><summary>A. Tạo Page Token (dùng cho Mục 1, 2)</summary><div><ol>
-    <li><a href="https://developers.facebook.com/apps/">developers.facebook.com/apps</a> → mở app →
-        <b>Tùy chỉnh</b> (Messenger) → <b>Quyền và tính năng</b>.</li>
-    <li>4 quyền phải “Sẵn sàng thử nghiệm” (thiếu thì <b>Thêm</b>): <code>pages_messaging</code>,
-        <code>pages_read_engagement</code>, <code>pages_manage_metadata</code>, <code>pages_show_list</code>.</li>
-    <li><b>Cài đặt API Messenger</b> → <b>2. Tạo mã truy cập</b> → <b>Tạo</b> → sao chép token.</li>
-    <li>Kiểm hạn: Công cụ → Trình gỡ lỗi mã truy cập → “Hết hạn: Không bao giờ”.</li></ol>
-    <span class="note">Quyền thêm sau chỉ có trong token tạo <b>sau đó</b>. Token mất hiệu lực khi đổi mật khẩu
-    Facebook, mất quyền admin page hoặc gỡ app khỏi page.</span></div></details>
-  <details><summary>B. Page ID (dùng cho Mục 3)</summary><div>
-    Dãy số dưới tên page ở mục <b>2. Tạo mã truy cập</b>.
-    <b>Không</b> dùng số trên link <code>profile.php?id=…</code>.</div></details>
-  <details><summary>C. Bot Zalo (dùng cho Mục 4)</summary><div><ul>
-    <li>Tạo bot ở <b>Zalo Bot Creator</b> (<a href="https://bot.zapps.me">bot.zapps.me</a>) → đưa <b>Token bot</b>
-        + tên/QR bot cho nhân viên.</li>
-    <li>Nên dùng <b>bot riêng</b> cho app này. Bot dùng chung với hệ thống khác cũng đọc tin (webhook,
-        getUpdates) thì nút Lấy ID có thể không thấy gì → đưa Chat ID để nhân viên <b>Thêm tay</b>.</li>
-    <li>Trong nhóm phải <b>tag</b> bot thật (chọn từ danh sách @) thì bot mới nhận tin.</li></ul></div></details>
-  <details><summary>D. Cài cho máy nhân viên</summary><div><ol>
-    <li>Chép <code>NhacTinFanpage.exe</code> vào máy → bấm đúp (SmartScreen: More info → Run anyway).</li>
-    <li>Dán Page ID, Page Token, Token bot Zalo → <b>Kiểm tra</b> → thêm nơi nhận → <b>Lưu cài đặt</b> →
-        <b>Gửi thử Zalo</b>.</li>
-    <li>Tick <b>Tự mở app khi khởi động Windows</b> + <b>Tự BẬT theo dõi</b> → <b>BẬT theo dõi</b>.</li>
-    <li>Windows: Settings → Power → Sleep = <b>Never</b> khi cắm điện.</li></ol>
-    <span class="note">Tắt/mở lại app trong ngày không reset “Nhắc lần”. App báo Zalo khi bị TẮT hoặc thoát (kèm tên máy).</span>
-    </div></details>
-</div>
-</div>
-<script>
-function show(id,btn){
-  document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('on',p.id===id));
-  document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('on',b===btn));
-}
-</script>
-</body></html>
-"""
+from help_page import HELP_HTML  # noqa: E402  (trang Hướng dẫn: src/help_page.py)
 
 
 def help_file():

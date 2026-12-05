@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.1] – 2026-12-05
+
+- Viết lại trang Hướng dẫn cho người không rành kỹ thuật:
+  - Tab Người quản lý đi từng bước từ con số 0: đăng ký tài khoản nhà phát triển Facebook, tạo "ứng dụng Meta" (giải thích rõ đây không phải app Nhắc tin), bật quyền, lấy Page ID + Page Token, kiểm hạn token, tạo bot Zalo, cài cho nhân viên. Tên nút có kèm tiếng Anh.
+  - Tab Nhân viên thêm phần "Cài app lần đầu": giải nén zip, vượt cảnh báo SmartScreen, điền thông tin, chỉnh máy không tự ngủ.
+  - Link ra ngoài mở tab mới, không đè mất trang hướng dẫn; link giữa các mục tự chuyển tab và mở đúng mục.
+- Thêm thông tin tác giả.
+
 ## [1.0.0] – 2026-12-05
 
 Bản phát hành đầu tiên.
