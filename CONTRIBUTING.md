@@ -7,7 +7,7 @@ Cảm ơn bạn quan tâm. Quy trình ngắn gọn:
 3. Kiểm tra trước khi gửi:
    ```bash
    python scripts/check_secrets.py
-   python tests/test_core.py
+   python -m unittest discover -s tests -p "test_*.py"
    ```
    Hoặc trên Windows: `scripts\chay_test.bat`. Chạy thử giao diện: `scripts\chay_thu.bat`.
 4. Mở pull request. CI tự chạy kiểm tra token và test.

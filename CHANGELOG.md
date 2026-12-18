@@ -1,5 +1,25 @@
 # Changelog
 
+## [2.0.0] – 2026-12-18
+
+Bản lớn: nhiều fanpage, giao diện web, thống kê. Lên từ 1.x không phải cài lại.
+
+- **Nhiều fanpage trong một app**, mỗi page có nơi nhận, chu kỳ nhắc, gộp tin, giờ làm, "báo khi đọc hết" và mẫu tin (chung hoặc riêng) của nó; bật/tắt từng page.
+- **App chạy ngầm + giao diện web** trên `127.0.0.1` thay cửa sổ tkinter: mở từ icon lá cờ ở khay ("Mở giao diện" / "Thoát hẳn") hoặc bấm đúp lại exe. Đóng trình duyệt app vẫn nhắc. Có nút "Thoát" trên giao diện khi không tạo được icon khay.
+- **Thêm page chỉ cần dán Page Token**: app tự hỏi Facebook token thuộc page nào, báo ngay nếu thiếu quyền. Không cần gõ Page ID.
+- **Nơi nhận Zalo dùng chung**: bấm một nơi nhận để xem nó nhận tin của những page nào; đổi tên, gửi thử, xoá, "Lấy ID".
+- **Tên trạm** thay dòng tên máy và số phiên bản: tin bật/tắt/thoát kết thúc bằng `🏠 Trạm: <tên trạm>`; biến mới `{tram}` cho mẫu tin. Số phiên bản chỉ còn trong tin cập nhật.
+- **Tin bật/tắt/thoát/cập nhật gộp theo nơi nhận**: một nơi nhận nhiều page chỉ nhận một tin. Bật/tắt một page trả lời ngay, tin báo gửi ở nền.
+- **Thống kê khách mới** mỗi page: tuần này, tháng này, trung bình 4 tuần / 3 tháng, biểu đồ 12 tuần / 6 tháng; lấy số của Facebook khi có, nếu không thì app tự đếm (khách mới = hội thoại thấy lần đầu, số gần đúng), luôn ghi rõ nguồn.
+- **Khách hay hỏi gì** (mặc định tắt, bật riêng từng page): đếm số khách hỏi về từng nhóm (đặt bàn, thực đơn, giá, giao hàng…) bằng bộ từ khoá quán ăn/đồ uống trên máy. Không dùng AI, không tốn phí, không lưu câu, tên hay số điện thoại của khách. Báo cáo tuần qua Zalo sáng thứ Hai; trang Từ khoá để xếp từ chưa phân loại, xuất/nhập file Excel (CSV).
+- **Chuyển từ 1.x tự động**: page, token, nơi nhận (kèm tên), mẫu tin, chu kỳ, giờ làm và "Nhắc lần N" đang dở; file 1.x giữ nguyên kèm bản sao `config.v1-backup.json`. Bản 2.0 hỏi rồi thay bản 1.x đang chạy.
+- Một page lỗi (token hỏng, Facebook giới hạn) không làm chậm hay dừng page khác.
+- Qua 0 giờ không còn báo nhầm "đã đọc hết".
+- Dữ liệu chuyển sang `nhactin.db` (SQLite) trong `%APPDATA%\NhacTinFanpage`; CSDL hỏng được cất riêng và tạo mới, có báo trên giao diện. Hai tab cùng sửa một thứ thì tab sau được báo "Bấm Tải lại" thay vì ghi đè.
+- Bảo mật giao diện: chỉ nghe `127.0.0.1`, link mở dùng một lần, phiên hết sau 12 giờ không dùng, chặn Host/Origin lạ, không bao giờ trả token về trình duyệt; nhật ký che token; `check_secrets.py` chặn thêm file `*.db` và bản sao lưu CSDL.
+- Trang Hướng dẫn viết lại cho bản 2.0.
+- Chạy thử từ mã nguồn (`scripts\chay_thu.bat`) luôn dùng thư mục dữ liệu và cổng khoá riêng, không đụng dữ liệu thật.
+
 ## [1.0.1] – 2026-12-05
 
 - Viết lại trang Hướng dẫn cho người không rành kỹ thuật:

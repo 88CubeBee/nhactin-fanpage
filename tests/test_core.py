@@ -1,17 +1,17 @@
 import json
-import threading
 import unittest
 from datetime import datetime, timedelta, timezone
-from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import os
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 os.environ.setdefault("NO_PROXY", "127.0.0.1")
 os.environ.setdefault("no_proxy", "127.0.0.1")
 
 import core  # noqa: E402
+from fake_servers import Handler, start_fake_server  # noqa: E402
 
 VN = core.VN_TZ
 
@@ -340,88 +340,10 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(self.sent, [])
 
 
-class Handler(BaseHTTPRequestHandler):
-    def log_message(self, *a):
-        pass
-
-    def reply(self, code, obj):
-        body = json.dumps(obj).encode()
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json")
-        self.end_headers()
-        self.wfile.write(body)
-
-    def do_GET(self):
-        p = self.path
-        if "NOREAD" in p:
-            if p.startswith("/1566/conversations") and "participants" in p:
-                return self.reply(200, {"data": [{"participants": {"data": [
-                    {"id": "999", "name": "Khách A"}, {"id": "1566", "name": "Shop Mẫu"}]}}]})
-            if p.startswith("/1566/conversations"):  # đọc hộp thư chỉ cần pages_messaging
-                return self.reply(200, {"data": [
-                    {"unread_count": 1, "updated_time": "2026-12-05T02:26:49+0000", "id": "t_1"}]})
-            if p.startswith("/me?") and "name" not in p.split("fields=")[1].split("&")[0]:
-                return self.reply(200, {"id": "1566"})
-            return self.reply(400, {"error": {"code": 100, "message": "requires the 'pages_read_engagement' permission"}})
-        if "TRANSIENT" in p:
-            return self.reply(500, {"error": {"code": 2, "message": "Service temporarily unavailable"}})
-        if "BADTOKEN" in p:
-            return self.reply(400, {"error": {"code": 190, "message": "Invalid token BADTOKEN"}})
-        if p.startswith("/1566/conversations") and "messages.limit" in __import__("urllib.parse").parse.unquote(p):
-            if "NOEXPAND" in p:
-                return self.reply(400, {"error": {"code": 100, "message": "(#100) Tried accessing nonexisting field (messages)"}})
-            return self.reply(200, {"data": [
-                {"unread_count": 2, "updated_time": "2026-12-05T03:54:00+0000", "id": "t_1",
-                 "messages": {"data": [{"created_time": "2026-12-05T03:54:00+0000"},
-                                       {"created_time": "2026-12-05T03:53:00+0000"}]}}]})
-        if "NOEXPAND" in p and p.startswith("/1566/conversations"):
-            return self.reply(200, {"data": [
-                {"unread_count": 2, "updated_time": "2026-12-05T03:54:00+0000", "id": "t_1"}]})
-        if p.startswith("/1566/conversations"):
-            if "after=2" in p:
-                return self.reply(200, {"data": [
-                    {"unread_count": 4, "updated_time": "2026-12-04T10:00:00+0000", "id": "t_3"}]})
-            nxt = f"http://127.0.0.1:{self.server.server_port}/1566/conversations?after=2&access_token=GOOD"
-            return self.reply(200, {"data": [
-                {"unread_count": 1, "updated_time": "2026-12-05T02:26:49+0000", "id": "t_1"},
-                {"unread_count": 0, "updated_time": "2026-12-05T01:00:00+0000", "id": "t_2"}],
-                "paging": {"next": nxt}})
-        if p.startswith("/me?"):
-            return self.reply(200, {"name": "Shop Mẫu", "id": "1566"})
-        if p.startswith("/1566?"):
-            return self.reply(200, {"name": "Shop Mẫu", "id": "1566"})
-        self.reply(404, {})
-
-    def do_POST(self):
-        data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        Handler.posts.append((self.path, data))
-        if "/botBAD/" in self.path:
-            return self.reply(401, {"ok": False, "error_code": 401, "description": "Unauthorized"})
-        if "/botMULTI/" in self.path and self.path.endswith("/getUpdates"):
-            Handler.multi = getattr(Handler, "multi", 0) + 1
-            seq = [
-                {"message": {"text": "toi", "chat": {"id": "u-me-000001", "chat_type": "PRIVATE"},
-                             "from": {"display_name": "Lan"}}},
-                {"message": {"text": "@Bot nhom A", "chat": {"id": "g-AAA-000002", "chat_type": "GROUP"},
-                             "from": {"display_name": "Lan"}}},
-            ]
-            if Handler.multi <= len(seq):
-                return self.reply(200, {"ok": True, "result": seq[Handler.multi - 1]})
-            return self.reply(200, {"ok": False, "error_code": 408, "description": "Request timeout"})
-        if self.path.endswith("/getUpdates"):
-            return self.reply(200, {"ok": True, "result": {"message": {
-                "text": "hi bot", "chat": {"id": "chat-xyz-123456", "chat_type": "GROUP"},
-                "from": {"display_name": "Lan"}}}})
-        self.reply(200, {"ok": True, "result": {"message_id": "m1"}})
-
-
 class HttpTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        Handler.posts = []
-        cls.srv = HTTPServer(("127.0.0.1", 0), Handler)
-        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
-        base = f"http://127.0.0.1:{cls.srv.server_port}"
+        cls.srv, base = start_fake_server()
         cls.old = core.GRAPH_BASE, core.ZALO_BASE
         core.GRAPH_BASE = core.ZALO_BASE = base
 
@@ -431,10 +353,10 @@ class HttpTests(unittest.TestCase):
         core.GRAPH_BASE, core.ZALO_BASE = cls.old
 
     def setUp(self):
-        core._expanded_ok["v"] = True
+        core._expanded_ok.clear()
 
     def test_fetch_with_paging(self):
-        core._expanded_ok["v"] = False   # đường đếm cơ bản (có phân trang)
+        core._expanded_ok["1566"] = False   # đường đếm cơ bản (có phân trang)
         self.assertEqual(core.fetch_unread_today("1566", "GOOD", now=t("2026-12-05T09:30")), (1, 1))
 
     def test_fetch_summary_with_times_and_fallback(self):
@@ -442,7 +364,7 @@ class HttpTests(unittest.TestCase):
         self.assertEqual((r["khach"], r["tin"], core.luot_of(r, 15)), (1, 2, 1))
         r = core.fetch_summary("1566", "NOEXPAND", now=t("2026-12-05T11:00"))   # FB không cho lấy giờ tin
         self.assertEqual((r["khach"], r["tin"], r["times"]), (1, 2, None))
-        self.assertFalse(core._expanded_ok["v"])
+        self.assertFalse(core._expanded_ok["1566"])
         self.assertEqual(core.fetch_page_name("1566", "GOOD"), "Shop Mẫu")
 
     def test_without_read_engagement(self):
@@ -506,7 +428,7 @@ class HttpTests(unittest.TestCase):
         # lỗi tạm thời (mã 2) không được làm app chuyển hẳn sang đếm theo khách
         with self.assertRaises(core.FbError):
             core.fetch_summary("1566", "TRANSIENT", now=t("2026-12-05T11:00"))
-        self.assertTrue(core._expanded_ok["v"])
+        self.assertTrue(core._expanded_ok.get("1566", True))
 
     def test_bad_url_never_leaks_token(self):
         # URL có ký tự lạ: lỗi của http.client chứa cả đường dẫn → phải đổi thành NetError không có token

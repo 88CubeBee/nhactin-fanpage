@@ -7,7 +7,7 @@ echo === Dong goi Nhac tin Fanpage ===
 call "%~dp0_uv.bat" || goto :err
 set UV_PYTHON_PREFERENCE=only-managed
 "%UV%" run --no-project --python 3.12 python scripts\check_secrets.py || goto :err
-"%UV%" run --no-project --python 3.12 --with-requirements requirements-build.txt pyinstaller --noconfirm --onefile --noconsole --name NhacTinFanpage --paths src --hidden-import pystray._win32 src\fanpage_alert.pyw || goto :err
+"%UV%" run --no-project --python 3.12 --with-requirements requirements-build.txt pyinstaller --noconfirm --onefile --noconsole --name NhacTinFanpage --paths src --hidden-import pystray._win32 --add-data "src\web;web" --add-data "src\topic_words_fnb.txt;." src\nhactin_app.pyw || goto :err
 if exist release\NhacTinFanpage rmdir /s /q release\NhacTinFanpage
 mkdir release\NhacTinFanpage
 copy /Y dist\NhacTinFanpage.exe release\NhacTinFanpage\ >nul || goto :err

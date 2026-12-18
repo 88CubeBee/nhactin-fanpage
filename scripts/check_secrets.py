@@ -24,6 +24,16 @@ PATTERNS = [
         r"(page_token|zalo_token|access_token)[\"']?\s*[:=]\s*[\"'][A-Za-z0-9_:\-]{20,}[\"']", re.I)),
 ]
 FORBIDDEN_FILES = {"config.json"}  # cài đặt thật của app (có token) không bao giờ được commit
+# CSDL 2.0 (token nằm trong đó), bản sao lưu/bản hỏng của nó và bản sao cài đặt 1.x
+FORBIDDEN_SUFFIXES = (".env", ".db", ".db-wal", ".db-shm", ".v1-backup.json")
+FORBIDDEN_PARTS = (".db.broken-", ".bak-v0-", ".db.bak-")  # .db.bak-v<n>-: sao lưu trước khi nâng lược đồ
+
+
+def is_forbidden(name):
+    """True nếu file (đường dẫn hoặc tên) là cài đặt/dữ liệu có bí mật, không bao giờ được nằm trong repo."""
+    base = name.replace("\\", "/").rsplit("/", 1)[-1]
+    return (base in FORBIDDEN_FILES or base.endswith(FORBIDDEN_SUFFIXES)
+            or any(part in base for part in FORBIDDEN_PARTS))
 
 
 def _git(*args):
@@ -54,7 +64,7 @@ def scan():
     found = []
     for rel, read in candidates():
         name = rel.rsplit("/", 1)[-1]
-        if name in FORBIDDEN_FILES or name.endswith(".env"):
+        if is_forbidden(name):
             found.append(f"{rel}: file cài đặt/bí mật không được nằm trong repo")
             continue
         if os.path.splitext(name)[1].lower() in SKIP_EXT:

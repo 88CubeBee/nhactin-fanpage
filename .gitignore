@@ -10,6 +10,14 @@ __pycache__/
 config.json
 *.env
 nhat_ky*.txt
+*.db
+*.db-wal
+*.db-shm
+*.v1-backup.json
+nhactin.db.broken-*
+*.bak-v0-*
+*.db.bak-*
+migrated.v1
 
 # thư mục build cục bộ (exe + hướng dẫn)
 release/

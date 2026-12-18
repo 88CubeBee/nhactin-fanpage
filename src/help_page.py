@@ -1,10 +1,12 @@
-"""Trang Hướng dẫn (HTML, mở được khi không có mạng).
+"""Trang Hướng dẫn bản 2.0 (HTML, mở được khi không có mạng).
 
-Cùng một nội dung cho nút Hướng dẫn trong app (core.help_file) và file HUONG_DAN.html đi kèm exe
-(scripts/export_help.py). Viết cho người không rành kỹ thuật:
-- tab Nhân viên: cài app lần đầu, dùng hằng ngày, xử lý theo "Mục" mà app báo;
+Một nội dung cho 3 chỗ: trang /huong-dan của giao diện web, nút Hướng dẫn (core.help_file) và file
+HUONG_DAN.html đi kèm exe (scripts/export_help.py). Viết cho người không rành kỹ thuật:
+- tab Nhân viên: mở giao diện, thêm page, nơi nhận, tên trạm, thống kê, xử lý theo "Mục" mà app báo;
 - tab Người quản lý: chuẩn bị Facebook + Zalo từ con số 0, từng bước, có tên nút tiếng Anh trong ngoặc.
-Các thẻ ">Mục N<" phải giữ nguyên: app chỉ người dùng tới đúng mục khi báo lỗi (core.HELP_*).
+Các thẻ ">Mục N<" và id muc-1…muc-6, b1…b7 phải giữ nguyên: app chỉ người dùng tới đúng mục (core.HELP_*).
+Quy tắc cho CSP chặt của /huong-dan (máy chủ băm 2 khối này): đúng MỘT khối style và MỘT khối script,
+KHÔNG có thuộc tính style= hay onclick=… (chuyển tab, nhảy mục gắn bằng addEventListener trong script).
 Link ra ngoài luôn mở tab mới để không mất trang hướng dẫn.
 """
 
@@ -20,7 +22,7 @@ h1{font-size:21px;margin:0 0 4px}
 .start{background:#fff7ed;border:1px solid #fdba74;border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:14px}
 .tabs{display:flex;gap:8px;margin-bottom:16px;position:sticky;top:0;background:#f6f7f9;padding:6px 0;z-index:1}
 .tab{flex:1;padding:10px;border:2px solid #d1d5db;border-radius:10px;background:#fff;font-size:15px;
-     font-weight:600;cursor:pointer;text-align:center;line-height:1.3}
+     font-weight:600;cursor:pointer;text-align:center;line-height:1.3;font-family:inherit;color:inherit}
 .tab small{display:block;font-weight:400;color:#6b7280;font-size:12px}
 .tab.on{border-color:#f97316;background:#fff7ed;color:#c2410c}
 .panel{display:none}.panel.on{display:block}
@@ -46,50 +48,94 @@ ol,ul{margin:6px 0;padding-left:22px}li{margin:4px 0}
 .note{color:#6b7280;font-size:13px}
 .warn{background:#fef2f2;border-left:3px solid #dc2626;padding:6px 10px;margin:8px 0;font-size:14px}
 .ok{background:#f0fdf4;border-left:3px solid #16a34a;padding:6px 10px;margin:8px 0;font-size:14px}
+.foot{text-align:center;margin-top:28px;border-top:1px solid #e5e7eb;padding-top:12px}
 a{color:#c2410c}
 dl{margin:6px 0}dt{font-weight:700;margin-top:6px}dd{margin:0 0 4px 16px}
 </style></head><body><div class="wrap">
-<h1>🚩 Nhắc tin Fanpage – Hướng dẫn</h1>
-<p class="sub">App nhỏ trên máy tính Windows: khi fanpage Facebook còn tin nhắn chưa đọc, app nhắn lên Zalo để nhắc mọi người trả lời khách.</p>
+<h1>🚩 Nhắc tin Fanpage 2.0 – Hướng dẫn</h1>
+<p class="sub">App chạy ngầm trên máy tính Windows: khi các fanpage Facebook còn tin nhắn chưa đọc, app nhắn lên Zalo để nhắc
+mọi người trả lời khách. Một máy theo dõi được nhiều page, xem được số khách mới và khách hay hỏi gì.</p>
 <div class="start">👉 <b>Lần đầu dùng?</b> Người quản lý page làm theo tab <b>Người quản lý</b> trước (làm 1 lần, khoảng 30 phút).
-Sau đó cài app trên máy nhân viên theo tab <b>Nhân viên → Cài app lần đầu</b>.</div>
+Sau đó cài app trên máy nhân viên theo tab <b>Nhân viên → Cài app lần đầu</b>.
+<br>Đang dùng bản 1.x? Xem <a href="#len-2" data-go="len-2">Chuyển từ bản 1.x</a>: không phải nhập lại gì.</div>
 <div class="tabs">
-  <button class="tab on" onclick="show('nv')" id="t-nv">👤 Nhân viên<small>cài app, dùng hằng ngày, xử lý lỗi</small></button>
-  <button class="tab" onclick="show('ql')" id="t-ql">🔑 Người quản lý<small>chuẩn bị Facebook + Zalo (1 lần)</small></button>
+  <button type="button" class="tab on" data-tab="nv" id="t-nv">👤 Nhân viên<small>cài app, dùng hằng ngày, xử lý lỗi</small></button>
+  <button type="button" class="tab" data-tab="ql" id="t-ql">🔑 Người quản lý<small>chuẩn bị Facebook + Zalo (1 lần)</small></button>
 </div>
 
 <!-- ============================================================ NHÂN VIÊN -->
 <div id="nv" class="panel on">
 
   <details id="cai-dat"><summary>📦 Cài app lần đầu trên máy (khoảng 10 phút)</summary><div>
-    <p>Cần có sẵn từ người quản lý: <b>Page ID</b>, <b>Page Token</b>, <b>Token bot Zalo</b> và <b>tên bot Zalo</b>.
-    Chưa có thì nhờ quản lý làm tab <a href="#" onclick="return go('ql-tong-quan')">Người quản lý</a> trước.</p>
+    <p>Cần có sẵn từ người quản lý: <b>Page Token</b> của từng fanpage, <b>Token bot Zalo</b> và <b>tên bot Zalo</b>.
+    Chưa có thì nhờ quản lý làm tab <a href="#ql-tong-quan" data-go="ql-tong-quan">Người quản lý</a> trước.</p>
     <ol>
       <li><b>Giải nén:</b> bấm chuột phải vào file <code>NhacTinFanpage-…-windows.zip</code> vừa tải →
           <b>Giải nén tất cả</b> <span class="en">(Extract All)</span> → <b>Giải nén</b> <span class="en">(Extract)</span>.
-          Mở thư mục <code>NhacTinFanpage</code> vừa tạo: bên trong có <code>NhacTinFanpage.exe</code> và file hướng dẫn này.
-          <br><span class="note">Nên chép cả thư mục này vào chỗ cố định (ví dụ <code>Tài liệu</code>), đừng để trong thư mục Tải về rồi lỡ xoá.</span></li>
+          Bên trong có <code>NhacTinFanpage.exe</code> và file hướng dẫn này.
+          <br><span class="note">Nên chép cả thư mục vào chỗ cố định (ví dụ <code>Tài liệu</code>), đừng để trong thư mục Tải về rồi lỡ xoá.</span></li>
       <li><b>Mở app:</b> bấm đúp <code>NhacTinFanpage.exe</code>.
           Nếu hiện khung xanh <i>“Windows protected your PC”</i>: bấm <b>More info</b> → <b>Run anyway</b>
-          (app chưa mua chữ ký số nên Windows cảnh báo, không phải virus).</li>
-      <li><b>Điền Facebook:</b> dán <b>Page ID</b> và <b>Page Token</b> vào 2 ô đầu → bấm <b class="btn">Kiểm tra</b>.
-          Hiện <i>“✔ … khớp nhau, dùng được”</i> kèm tên fanpage là đúng.</li>
-      <li><b>Điền Zalo:</b> dán <b>Token bot Zalo</b>. Rồi thêm nơi nhận tin nhắc (chat riêng của bạn, nhóm Zalo của shop…)
-          theo <a href="#" onclick="return go('muc-4')">Mục 4 → Thêm nơi nhận</a>.</li>
-      <li>Bấm <b class="btn">Lưu cài đặt</b> → <b class="btn">Gửi thử Zalo</b>. Mỗi nơi nhận phải thấy 1 tin <i>“🧪 Tin thử”</i>.</li>
-      <li>Tick 2 ô <b>Tự mở app khi khởi động Windows</b> và <b>Tự BẬT theo dõi khi mở app</b> → bấm <b class="btn">BẬT theo dõi</b>.</li>
+          (app chưa mua chữ ký số nên Windows cảnh báo, không phải virus).
+          App tự mở <b>giao diện</b> trong trình duyệt (Chrome, Edge…).</li>
+      <li>Vào <b>Cài đặt chung</b>: dán <b>Token bot Zalo</b>, đặt <b>Tên trạm</b> (xem <a href="#tram" data-go="tram">Tên trạm</a>),
+          tick <b>Tự mở cùng Windows</b> → <b class="btn">Lưu</b>.</li>
+      <li>Vào <b>Nơi nhận</b>: thêm chat riêng của bạn, nhóm Zalo của shop… theo
+          <a href="#muc-4" data-go="muc-4">Mục 4 → Thêm nơi nhận</a>. Bấm <b class="btn">Gửi thử</b> để chắc chắn nhận được.</li>
+      <li>Về <b>Tổng quan</b> → <b class="btn">+ Thêm page</b> cho từng fanpage (xem <a href="#them-page" data-go="them-page">Thêm page</a>).</li>
       <li><b>Để máy không tự ngủ</b> trong giờ làm: <b>Start</b> → <b>Settings</b> (Cài đặt) → <b>System</b> → <b>Power</b>
           → mục <b>Sleep</b> khi cắm điện chọn <b>Never</b>. Máy ngủ thì app không nhắc được.</li>
     </ol>
-    <div class="ok">Xong. Từ giờ mở máy là app tự chạy, không cần làm gì thêm.</div>
+    <div class="ok">Xong. Từ giờ mở máy là app tự chạy ngầm, không cần làm gì thêm. Đóng trình duyệt app VẪN nhắc.</div>
   </div></details>
 
-  <div class="card"><h2>Mỗi ngày</h2>
-    Không cần làm gì: mở máy là app tự chạy, nằm ở <b>icon lá cờ</b> góc phải dưới màn hình, cạnh đồng hồ
-    (không thấy thì bấm mũi tên <b>^</b> ở đó).<br>
-    🟧 đang theo dõi · 🟥 có tin chưa đọc · ⬜ đang tắt. Bấm vào icon để mở cửa sổ app.
-    <br><span class="note">Bấm dấu X trên cửa sổ → chọn <b>Thu nhỏ</b> thì app vẫn chạy ngầm và vẫn nhắc.</span>
+  <div class="card" id="mo-giao-dien"><h2>Mở giao diện và thoát app</h2>
+    App nằm ở <b>icon lá cờ</b> góc phải dưới màn hình, cạnh đồng hồ (không thấy thì bấm mũi tên <b>^</b> ở đó).
+    🟧 đang theo dõi · 🟥 có tin chưa đọc hoặc có lỗi · ⬜ không page nào đang bật.
+    <ul>
+      <li>Bấm chuột phải vào icon → <b>Mở giao diện</b> (hoặc bấm đúp icon): trình duyệt mở trang quản lý của app.
+          Mở lại file <code>NhacTinFanpage.exe</code> cũng được.</li>
+      <li>Chỉ mở được từ icon hoặc từ file exe. Lưu trang vào dấu trang rồi mở lại sau sẽ bị báo
+          “mở từ icon lá cờ ở khay”: đó là để người khác không vào được.</li>
+      <li><b>Thoát hẳn</b> (chuột phải icon → <b>Thoát hẳn</b>, hoặc nút <b class="btn">Thoát</b> trên giao diện):
+          app tắt, KHÔNG còn nhắc, nơi nhận Zalo được báo app đã thoát.
+          Không thấy icon lá cờ thì dùng nút <b class="btn">Thoát</b> trên giao diện.</li>
+    </ul>
   </div>
+
+  <details id="them-page"><summary>➕ Thêm page bằng token</summary><div>
+    <ol>
+      <li><b>Tổng quan</b> → <b class="btn">+ Thêm page</b>.</li>
+      <li>Dán <b>Page Token</b> (quản lý đưa) → <b class="btn">Kiểm tra</b>. App tự hỏi Facebook token thuộc page nào và hiện
+          tên page. Không cần gõ Page ID.</li>
+      <li>Nếu có dòng báo trục trặc (ví dụ thiếu quyền), gửi nguyên câu đó cho quản lý.</li>
+      <li>Tick những nơi nhận sẽ được nhắc cho page này → <b class="btn">Thêm</b>.</li>
+    </ol>
+    Mỗi page có công tắc bật/tắt riêng và cài đặt riêng (bấm vào tên page → <b>Cài đặt</b>): nơi nhận, nhắc mỗi mấy phút,
+    gộp tin, giờ làm, báo khi đọc hết, mẫu tin chung hoặc riêng. Page này lỗi thì page khác vẫn nhắc bình thường.
+    <br><span class="note">Đổi token của page: vào page → <b>Cài đặt</b> → <b class="btn">Đổi token</b>.
+    Token của page khác sẽ bị từ chối (báo “Token này thuộc page khác”).</span>
+  </div></details>
+
+  <details id="noi-nhan"><summary>👥 Nơi nhận dùng chung</summary><div>
+    Danh sách <b>Nơi nhận</b> (chat riêng, nhóm Zalo) dùng chung cho mọi page. Ở mỗi page chỉ cần tick ai nhận tin của page đó.
+    <ul>
+      <li>Bấm vào một nơi nhận để xem nó đang nhận tin của những page nào; đổi tên, <b class="btn">Gửi thử</b>, xoá ở đó.</li>
+      <li>Tin bật/tắt/thoát được <b>gộp</b>: một nơi nhận nhiều page chỉ nhận MỘT tin liệt kê các page.</li>
+      <li>Tin nhắc và tin “đã đọc hết” vẫn gửi riêng từng page.</li>
+    </ul>
+  </div></details>
+
+  <details id="tram"><summary>🏠 Tên trạm</summary><div>
+    <b>Tên trạm</b> là tên của máy đang chạy app (ví dụ <i>Quầy 1</i>, <i>Máy kho</i>), để biết tin đến từ máy nào.
+    Lúc cài app lấy sẵn tên máy tính; sửa ở <b>Cài đặt chung</b>. Tên trạm hiện ở dòng cuối tin bật/tắt/thoát:
+    <div class="msg">▶️ BẮT ĐẦU theo dõi
+🔹 Shop ABC (mỗi 10 phút)
+🔹 Shop XYZ (mỗi 15 phút)
+🏠 Trạm: Quầy 1</div>
+    Mẫu tin nhắc cũng dùng được biến <code>{tram}</code>.
+  </div></details>
+
   <div class="card"><h2>Đọc tin nhắc trên Zalo</h2>
     <div class="msg">🚩 Shop ABC | 09:26 (Nhắc lần 2)
 🔹 Khách chờ trả lời: 2
@@ -97,43 +143,89 @@ Sau đó cài app trên máy nhân viên theo tab <b>Nhân viên → Cài app l�
 🔸 Chờ từ 09:16 (10 phút)</div>
     <ul>
       <li><b>Khách chờ trả lời:</b> số khách đang có tin chưa đọc.</li>
-      <li><b>Lượt nhắn:</b> khách gõ nhiều tin liền nhau trong 15 phút chỉ tính 1 lượt.</li>
+      <li><b>Lượt nhắn:</b> khách gõ nhiều tin liền nhau (theo mục “gộp tin” của page) chỉ tính 1 lượt.</li>
       <li><b>Chờ từ:</b> giờ của tin chưa đọc cũ nhất, tức khách đã chờ bao lâu.</li>
     </ul>
     Mở Messenger/Meta Business Suite trả lời khách → app tự báo ✅ và thôi nhắc.
   </div>
 
+  <details id="khach-moi"><summary>📈 Thống kê khách mới</summary><div>
+    Bấm vào tên page → <b>Khách mới</b>: số khách mới tuần này, tháng này, trung bình 4 tuần và 3 tháng gần nhất (đã trọn),
+    biểu đồ 12 tuần / 6 tháng. Tuần tính từ thứ Hai. Dòng <b>nguồn</b> cho biết số lấy từ đâu:
+    <ul>
+      <li><b>Facebook</b>: số Facebook tự thống kê. Facebook chia ngày theo <b>giờ Mỹ</b>, nên số của một ngày có thể lệch
+          vài tiếng so với ngày Việt Nam. Page ít người thích hoặc token thiếu quyền thì Facebook không trả số.</li>
+      <li><b>Tự đếm</b>: khi Facebook không có số, app tự đếm: khách mới = hội thoại app <b>thấy lần đầu</b>. Chỉ đếm từ ngày
+          thêm page (hội thoại cũ không tính). Khách cũ lâu ngày nhắn lại có thể bị tính là mới: đây là số gần đúng.</li>
+    </ul>
+  </div></details>
+
+  <details id="hay-hoi"><summary>💬 Khách hay hỏi gì</summary><div>
+    App đếm khách hỏi về chuyện gì (đặt bàn, giá, giao hàng, giờ mở cửa…) bằng <b>bộ từ khoá ngay trên máy</b>:
+    miễn phí, không gửi tin khách đi đâu ngoài Facebook.
+    <ul>
+      <li><b>Mặc định tắt.</b> Bật riêng từng page: vào page → <b>Khách hay hỏi gì</b> → bật công tắc
+          (vì app phải đọc nội dung tin khách).</li>
+      <li>Mỗi ngày app đọc tin của <b>hôm trước</b>, rồi đếm. Muốn xem ngay: <b class="btn">Đọc tin ngay</b>.</li>
+      <li>Đếm <b>theo khách mỗi ngày</b>: một khách hỏi giá 3 lần trong ngày vẫn tính 1 (“N khách hỏi về Giá”).</li>
+      <li>App <b>KHÔNG lưu câu khách</b>, không lưu tên hay số điện thoại. Chỉ lưu <b>số đếm</b> và các
+          <b>từ chưa phân loại</b> (1–2 chữ, tự xoá sau 13 tuần).</li>
+      <li>Sáng thứ Hai, nơi nhận của page nhận báo cáo tuần trên Zalo: 5 nhóm hỏi nhiều nhất.</li>
+    </ul>
+    <b>Sửa từ khoá</b> (trang <b>Từ khoá</b>): thêm/bỏ cụm từ của từng nhóm. Ở <b>Từ chưa phân loại</b>, bấm
+    <b class="btn">đưa vào nhóm…</b> hoặc <b class="btn">bỏ qua</b>. Sửa nhiều cùng lúc bằng Excel:
+    <b class="btn">Xuất Excel</b> → sửa trong Excel → lưu → <b class="btn">Nhập Excel</b>.
+    <br><span class="note">Từ khoá mới chỉ áp dụng cho tin về sau (tin cũ không được giữ lại để đếm lại).</span>
+  </div></details>
+
+  <details id="qua-0-gio"><summary>🌙 Giới hạn qua 0 giờ (ca đêm)</summary><div>
+    App chỉ nhắc tin <b>trong ngày hôm nay</b> (giờ Việt Nam). Qua 0 giờ, tin chưa đọc của hôm trước <b>không còn được nhắc</b>,
+    và app cũng không báo “đã đọc hết” giả. Giống bản 1.x.
+    <br>Shop làm ca đêm: trước 0 giờ nên mở Messenger xem lại các tin còn chờ.
+  </div></details>
+
+  <details id="len-2"><summary>🔄 Chuyển từ bản 1.x</summary><div>
+    Mở bản 2.0 là <b>tự động</b> chuyển: page, token, nơi nhận và tên, mẫu tin, chu kỳ nhắc, giờ làm, kể cả “Nhắc lần N”
+    đang dở. Không phải nhập lại.
+    <ul>
+      <li>Nếu bản 1.x đang chạy, app hỏi <b>“Thay bằng bản 2.0”</b> → bản cũ tự tắt, bản mới chạy thay.</li>
+      <li>File cài đặt cũ được <b>giữ nguyên</b> (kèm bản sao <code>config.v1-backup.json</code>), nên vẫn quay lại 1.x được.</li>
+      <li>Nơi nhận Zalo nhận 1 tin “🔄 CẬP NHẬT … Bản 1.x → 2.0, cài đặt giữ nguyên”.</li>
+      <li>Giao diện báo “Không chuyển được cài đặt cũ”: tắt app, mở lại; vẫn bị thì gửi quản lý file nhật ký (xem cuối trang).</li>
+    </ul>
+  </div></details>
+
   <h3>App báo lỗi kèm “Mục số mấy” → mở đúng mục đó</h3>
   <details id="muc-1"><summary><span class="tag">Mục 1</span>Token Facebook không còn dùng được</summary><div>
-    Báo quản lý: <i>“token Facebook hỏng (Mục 1)”</i>. Nhận token mới → dán vào ô <b>Page Token</b>
-    → <b class="btn">Kiểm tra</b> → <b class="btn">Lưu cài đặt</b>.
+    Báo quản lý: <i>“token Facebook của page … hỏng (Mục 1)”</i>. Nhận token mới → giao diện → bấm vào page →
+    <b>Cài đặt</b> → <b class="btn">Đổi token</b> → dán → lưu.
     <br><span class="note">Quản lý xem cách tạo token mới ở tab Người quản lý → Bước 4.</span></div></details>
   <details id="muc-2"><summary><span class="tag">Mục 2</span>Token còn thiếu quyền</summary><div>
-    Báo quản lý: <i>“token thiếu quyền (Mục 2)”</i>. Nhận token mới → dán vào ô <b>Page Token</b>
-    → <b class="btn">Kiểm tra</b> → <b class="btn">Lưu cài đặt</b>.</div></details>
-  <details id="muc-3"><summary><span class="tag">Mục 3</span>Page ID không đúng</summary><div>
-    Xem lại ô <b>Page ID</b>: chỉ gồm chữ số, đủ số, không thừa dấu cách. Vẫn sai → báo quản lý <i>“Mục 3”</i>.</div></details>
+    Báo quản lý: <i>“token thiếu quyền (Mục 2)”</i>. Nhận token mới → vào page → <b>Cài đặt</b> →
+    <b class="btn">Đổi token</b>.</div></details>
+  <details id="muc-3"><summary><span class="tag">Mục 3</span>Token không thuộc page này</summary><div>
+    Token đang dùng không khớp với page. Xin quản lý đúng token của page đó → <b class="btn">Đổi token</b>.
+    Muốn theo dõi một page khác thì dùng <b class="btn">+ Thêm page</b>. Vẫn sai → báo quản lý <i>“Mục 3”</i>.</div></details>
   <details id="muc-4"><summary><span class="tag">Mục 4</span>Zalo: không gửi được / thêm nơi nhận</summary><div>
-    <b>Không gửi được:</b> bấm <b class="btn">Hiện</b> cạnh ô Token bot Zalo, xem có thừa dấu cách không → sửa →
-    <b class="btn">Gửi thử Zalo</b>. Vẫn lỗi → báo quản lý <i>“Mục 4”</i>.<br><br>
+    <b>Không gửi được:</b> vào <b>Cài đặt chung</b> → <b class="btn">Đổi</b> token bot Zalo, dán lại (không thừa dấu cách) →
+    vào <b>Nơi nhận</b> → <b class="btn">Gửi thử</b>. Vẫn lỗi → báo quản lý <i>“Mục 4”</i>.<br><br>
     <b>Thêm nơi nhận</b> (chat riêng với bot, hoặc một nhóm Zalo):
     <ol>
       <li>Muốn nhận trong nhóm: thêm bot vào nhóm trước (trong nhóm → <b>Thêm thành viên</b> → tìm tên bot).</li>
-      <li>Trong app bấm <b class="btn">Lấy ID…</b>. App nghe trong 2 phút.</li>
+      <li>Trang <b>Nơi nhận</b> → bấm <b class="btn">Lấy ID</b>. App nghe trong 2 phút.</li>
       <li>Trong 2 phút đó, nhắn cho bot từ mỗi nơi muốn nhận:
         <ul><li>Chat riêng: mở chat với bot, gõ <code>toi</code> rồi gửi.</li>
             <li>Trong nhóm: gõ <code>@</code> → <b>chọn bot trong danh sách hiện ra</b> (tên bot chuyển xanh) → gõ tiếp
                 <code>nhom A</code> rồi gửi. Gõ tay chữ “@TênBot” mà không chọn từ danh sách thì bot không nhận được.</li></ul></li>
-      <li>Mỗi nơi hiện thành 1 dòng. Sửa ô <b>Đặt tên</b> cho dễ nhớ (ví dụ <i>Nhóm Sale</i>) → tick → <b class="btn">Thêm nơi đã tick</b>. Tên được lưu ngay.</li>
+      <li>Mỗi nơi hiện thành 1 dòng → đặt tên dễ nhớ (ví dụ <i>Nhóm Sale</i>) → <b class="btn">Thêm</b>.</li>
     </ol>
-    <b>Quên ID là nơi nào:</b> chọn dòng đó → <b class="btn">Gửi thử</b> → xem tin hiện ở đâu → <b class="btn">Đổi tên</b>.<br>
-    <b>Đã có sẵn Chat ID</b> (quản lý đưa): bấm <b class="btn">Thêm tay…</b>.</div></details>
+    <b>Quên nơi nhận là chỗ nào:</b> bấm vào nó → <b class="btn">Gửi thử</b> → xem tin hiện ở đâu → đổi tên.</div></details>
   <details id="muc-5"><summary><span class="tag">Mục 5</span>Mất mạng</summary><div>
     Không cần làm gì. App tự thử lại sau 2 phút.</div></details>
   <details id="muc-6"><summary><span class="tag">Mục 6</span>Facebook tạm giới hạn</summary><div>
     Không cần làm gì, app tự kiểm tra thưa hơn rồi trở lại bình thường. Gặp thường xuyên → báo quản lý.</div></details>
-  <p class="note">Vẫn không xử lý được: gửi quản lý file <code>nhat_ky.txt</code>. Cách mở: bấm phím <b>Windows + R</b>,
-  gõ <code>%APPDATA%\NhacTinFanpage</code> rồi Enter. File nhật ký không chứa token.</p>
+  <p class="note">Vẫn không xử lý được: xem trang <b>Nhật ký</b> trên giao diện, hoặc gửi quản lý file <code>nhat_ky.txt</code>.
+  Cách mở: bấm phím <b>Windows + R</b>, gõ <code>%APPDATA%\NhacTinFanpage</code> rồi Enter. File nhật ký không chứa token.</p>
 </div>
 
 <!-- ============================================================ NGƯỜI QUẢN LÝ -->
@@ -141,12 +233,12 @@ Sau đó cài app trên máy nhân viên theo tab <b>Nhân viên → Cài app l�
 
   <details id="ql-tong-quan" open><summary>🧭 Tổng quan: cần chuẩn bị gì</summary><div>
     <p>Làm <b>1 lần</b> trên máy tính, khoảng 30 phút, bằng tài khoản Facebook đang là <b>quản trị viên (admin)</b> của fanpage.
-    Miễn phí, không cần biết lập trình. Kết quả là 3 thông tin để dán vào app:</p>
+    Miễn phí, không cần biết lập trình. Kết quả là các thông tin để dán vào app:</p>
     <dl>
-      <dt>Page ID</dt><dd>Dãy số định danh fanpage (ví dụ <code>1234567890123456</code>).</dd>
-      <dt>Page Token</dt><dd>Một chuỗi ký tự rất dài, bắt đầu bằng <code>EAA…</code>. Nó như <b>chìa khoá</b> cho phép app
-        <b>đếm</b> tin chưa đọc của page (app không đọc nội dung tin). Giữ bí mật như mật khẩu.</dd>
-      <dt>Token bot Zalo</dt><dd>Chuỗi ký tự để app gửi tin nhắc lên Zalo thông qua một “bot” (tài khoản Zalo tự động). Cũng giữ bí mật.</dd>
+      <dt>Page Token (mỗi fanpage một cái)</dt><dd>Một chuỗi ký tự rất dài, bắt đầu bằng <code>EAA…</code>. Nó như <b>chìa khoá</b>
+        cho phép app đếm tin chưa đọc của page (và đọc tin khách nếu bật “Khách hay hỏi gì”). Giữ bí mật như mật khẩu.
+        App tự biết token thuộc page nào, không cần Page ID.</dd>
+      <dt>Token bot Zalo (một cái cho cả máy)</dt><dd>Chuỗi ký tự để app gửi tin nhắc lên Zalo thông qua một “bot” (tài khoản Zalo tự động). Cũng giữ bí mật.</dd>
     </dl>
     <div class="warn"><b>Đừng nhầm:</b> ở Bước 1–4 bạn sẽ tạo một <b>“ứng dụng Meta”</b> trên trang dành cho nhà phát triển của Facebook.
     Đó chỉ là một hồ sơ để Facebook cấp Page Token, <b>không phải</b> app Nhắc tin Fanpage, và bạn không phải viết gì cả.</div>
@@ -177,25 +269,25 @@ Sau đó cài app trên máy nhân viên theo tab <b>Nhân viên → Cài app l�
   <a href="https://developers.facebook.com/apps/" target="_blank" rel="noopener">developers.facebook.com/apps ↗</a> → bấm vào tên ứng dụng.
   Không cần gửi Facebook xét duyệt (App Review) vì chỉ dùng cho page của chính bạn.</span></div></details>
 
-  <details id="b3"><summary><span class="step">Bước 3</span>Bật đủ 4 quyền cho ứng dụng</summary><div><ol>
+  <details id="b3"><summary><span class="step">Bước 3</span>Bật quyền cho ứng dụng</summary><div><ol>
     <li>Trong trang ứng dụng vừa tạo, menu bên trái → <b>Trường hợp sử dụng</b> <span class="en">(Use cases)</span>
         → bấm <b>Tùy chỉnh</b> <span class="en">(Customize)</span> ở dòng Messenger.</li>
-    <li>Chọn <b>Quyền và tính năng</b> <span class="en">(Permissions and features)</span>. Tìm 4 quyền dưới đây,
+    <li>Chọn <b>Quyền và tính năng</b> <span class="en">(Permissions and features)</span>. Tìm các quyền dưới đây,
         mỗi quyền phải ghi <b>Sẵn sàng thử nghiệm</b> <span class="en">(Ready for testing)</span>; quyền nào chưa có thì bấm <b>Thêm</b> <span class="en">(Add)</span>:
       <ul><li><code>pages_messaging</code></li><li><code>pages_read_engagement</code></li>
-          <li><code>pages_manage_metadata</code></li><li><code>pages_show_list</code></li></ul></li>
+          <li><code>pages_manage_metadata</code></li><li><code>pages_show_list</code></li>
+          <li><code>read_insights</code> <span class="note">(không bắt buộc: có thì số khách mới lấy từ Facebook,
+              không có thì app tự đếm)</span></li></ul></li>
   </ol><span class="note">Quyền thêm sau chỉ có trong token <b>tạo sau đó</b>: thêm quyền xong thì làm lại Bước 4 để lấy token mới.</span></div></details>
 
-  <details id="b4"><summary><span class="step">Bước 4</span>Lấy Page ID và Page Token</summary><div><ol>
+  <details id="b4"><summary><span class="step">Bước 4</span>Lấy Page Token</summary><div><ol>
     <li>Vẫn trong phần <b>Tùy chỉnh</b> của Messenger → chọn <b>Cài đặt API Messenger</b> <span class="en">(Messenger API Settings)</span>.
         Bỏ qua mục <i>Webhook</i> (không cần).</li>
     <li>Ở mục <b>2. Tạo mã truy cập</b> <span class="en">(Generate access tokens)</span> → bấm <b>Kết nối</b> <span class="en">(Connect)</span>
-        → chọn <b>áp dụng cho riêng Trang hiện tại</b> <span class="en">(Opt in current Pages only)</span> → tick đúng fanpage của bạn → <b>Tiếp tục</b> / <b>Lưu</b>.</li>
-    <li>Fanpage hiện trong bảng. <b>Dãy số dưới tên page chính là Page ID</b> → sao chép lại.
-        <br><span class="note">Không dùng số trên đường link <code>facebook.com/profile.php?id=…</code>, đó là số khác.</span></li>
-    <li>Bấm <b>Tạo</b> <span class="en">(Generate)</span> cạnh page → tick ô xác nhận → bấm <b>Sao chép</b> <span class="en">(Copy)</span>.
-        Đây là <b>Page Token</b>.</li>
-  </ol><div class="warn">Token <b>chỉ hiện 1 lần</b>. Dán ngay vào app (ô <b>Page Token</b>) hoặc tạm vào Notepad.
+        → chọn <b>áp dụng cho riêng Trang hiện tại</b> <span class="en">(Opt in current Pages only)</span> → tick các fanpage cần theo dõi → <b>Tiếp tục</b> / <b>Lưu</b>.</li>
+    <li>Các fanpage hiện trong bảng. Bấm <b>Tạo</b> <span class="en">(Generate)</span> cạnh từng page → tick ô xác nhận →
+        bấm <b>Sao chép</b> <span class="en">(Copy)</span>. Đây là <b>Page Token</b> của page đó.</li>
+  </ol><div class="warn">Token <b>chỉ hiện 1 lần</b>. Dán ngay vào app (<b>+ Thêm page</b>) hoặc tạm vào Notepad.
   Lỡ đóng mất thì bấm <b>Tạo</b> lại để lấy token mới.</div></div></details>
 
   <details id="b5"><summary><span class="step">Bước 5</span>Kiểm tra token không hết hạn</summary><div><ol>
@@ -214,11 +306,11 @@ Sau đó cài app trên máy nhân viên theo tab <b>Nhân viên → Cài app l�
     <li>Tạo xong, Zalo gửi cho bạn <b>Token bot</b> (chuỗi dạng <code>123456789:AbC…</code>) → sao chép.</li>
     <li>Muốn nhận tin nhắc trong nhóm Zalo của shop: thêm bot vào nhóm đó (<b>Thêm thành viên</b> → tìm tên bot).</li>
   </ol><span class="note">Nên tạo <b>bot riêng</b> cho app này. Nếu bot đang dùng chung với hệ thống khác cũng đọc tin nhắn của bot,
-  nút <b>Lấy ID…</b> trong app có thể không thấy gì; khi đó đưa sẵn Chat ID để nhân viên bấm <b>Thêm tay…</b>.</span></div></details>
+  nút <b>Lấy ID</b> trong app có thể không thấy gì.</span></div></details>
 
   <details id="b7"><summary><span class="step">Bước 7</span>Cài app lên máy nhân viên</summary><div>
-    Đưa cho nhân viên (hoặc tự làm): file zip của app, <b>Page ID</b>, <b>Page Token</b>, <b>Token bot Zalo</b> và tên bot.
-    Rồi làm theo <a href="#" onclick="return go('cai-dat')">Nhân viên → Cài app lần đầu</a>.
+    Đưa cho nhân viên (hoặc tự làm): file zip của app, <b>Page Token</b> của từng page, <b>Token bot Zalo</b> và tên bot.
+    Rồi làm theo <a href="#cai-dat" data-go="cai-dat">Nhân viên → Cài app lần đầu</a>.
     <div class="warn">Gửi token cho nhân viên qua tin nhắn riêng hoặc dán trực tiếp vào máy họ.
     Không đăng token vào nhóm chat chung, ảnh chụp màn hình hay nơi công khai. <br><b>Lỡ để lộ Page Token:</b> đổi mật khẩu Facebook
     (token cũ mất hiệu lực ngay) rồi làm lại Bước 4. <b>Lỡ lộ Token bot Zalo:</b> vào Zalo Bot Creator tạo lại token cho bot.</div>
@@ -226,29 +318,41 @@ Sau đó cài app trên máy nhân viên theo tab <b>Nhân viên → Cài app l�
 
   <h3>Nhân viên báo “Mục số mấy” → quản lý làm gì</h3>
   <ul>
-    <li><b>Mục 1</b> (token hỏng): làm lại <a href="#" onclick="return go('b4')">Bước 4</a>, đưa token mới.</li>
-    <li><b>Mục 2</b> (thiếu quyền): kiểm tra <a href="#" onclick="return go('b3')">Bước 3</a>, rồi làm lại Bước 4 để lấy token mới.</li>
-    <li><b>Mục 3</b> (Page ID sai): xem lại Page ID ở <a href="#" onclick="return go('b4')">Bước 4</a> (dãy số dưới tên page).</li>
-    <li><b>Mục 4</b> (Zalo): kiểm tra Token bot ở <a href="#" onclick="return go('b6')">Bước 6</a>; bot phải đang có trong nhóm nhận tin.</li>
+    <li><b>Mục 1</b> (token hỏng): làm lại <a href="#b4" data-go="b4">Bước 4</a>, đưa token mới.</li>
+    <li><b>Mục 2</b> (thiếu quyền): kiểm tra <a href="#b3" data-go="b3">Bước 3</a>, rồi làm lại Bước 4 để lấy token mới.</li>
+    <li><b>Mục 3</b> (token không thuộc page): lấy lại token đúng page ở <a href="#b4" data-go="b4">Bước 4</a>.</li>
+    <li><b>Mục 4</b> (Zalo): kiểm tra Token bot ở <a href="#b6" data-go="b6">Bước 6</a>; bot phải đang có trong nhóm nhận tin.</li>
   </ul>
-  <p class="note">Token và Page ID chỉ người quản lý tạo và đưa. App không tự tạo hay tự đổi, chỉ dùng và có nút <b>Kiểm tra</b>.
-  Mỗi máy lưu token riêng trong <code>%APPDATA%\NhacTinFanpage</code>, không nằm trong file app.</p>
+  <p class="note">Token chỉ người quản lý tạo và đưa. App không tự tạo hay tự đổi, chỉ dùng và có nút <b>Kiểm tra</b>.
+  Mỗi máy lưu token riêng trong <code>%APPDATA%\NhacTinFanpage</code>, không nằm trong file app, và không bao giờ hiện lại trên giao diện.</p>
 </div>
-<p class="note" style="text-align:center;margin-top:28px;border-top:1px solid #e5e7eb;padding-top:12px">
+<p class="note foot">
 Nhắc tin Fanpage – miễn phí, mã nguồn mở (giấy phép MIT).<br>
 Tác giả: <b>Bảo</b> · <a href="mailto:quocbaoit0808@gmail.com">quocbaoit0808@gmail.com</a> ·
 <a href="https://github.com/88CubeBee/nhactin-fanpage" target="_blank" rel="noopener">GitHub ↗</a></p>
 </div>
 <script>
-function show(id){
-  document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('on',p.id===id));
-  document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('on',b.id==='t-'+id));
-}
-function go(id){  /* nhảy tới 1 mục (kể cả ở tab kia) và mở nó ra */
-  var el=document.getElementById(id); if(!el) return false;
-  show(el.closest('.panel').id); el.open=true; el.scrollIntoView({behavior:'smooth',block:'start'});
-  return false;
-}
+(function () {
+  function show(id) {
+    document.querySelectorAll('.panel').forEach(function (p) { p.classList.toggle('on', p.id === id); });
+    document.querySelectorAll('.tab').forEach(function (b) { b.classList.toggle('on', b.id === 't-' + id); });
+  }
+  function go(id) {  /* nhảy tới 1 mục (kể cả ở tab kia) và mở nó ra */
+    var el = document.getElementById(id);
+    if (!el) { return; }
+    var panel = el.closest('.panel');
+    if (panel) { show(panel.id); }
+    if (el.tagName === 'DETAILS') { el.open = true; }
+    el.scrollIntoView({behavior: 'smooth', block: 'start'});
+  }
+  document.querySelectorAll('.tab').forEach(function (b) {
+    b.addEventListener('click', function () { show(b.getAttribute('data-tab')); });
+  });
+  document.querySelectorAll('a[data-go]').forEach(function (a) {
+    a.addEventListener('click', function (e) { e.preventDefault(); go(a.getAttribute('data-go')); });
+  });
+  if (location.hash.length > 1) { go(decodeURIComponent(location.hash.slice(1))); }
+})();
 </script>
 </body></html>
 """

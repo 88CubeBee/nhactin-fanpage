@@ -14,7 +14,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
-APP_VERSION = "1.0.1"
+APP_VERSION = "2.0.0"
 
 
 def version_tuple(v):
@@ -63,6 +63,11 @@ def pc_name():
 # ---------------------------------------------------------------- cấu hình
 
 def config_dir():
+    """Thư mục dữ liệu của app. Biến NHACTIN_DATA_DIR (test, chạy thử) thay %APPDATA%\\NhacTinFanpage."""
+    env = os.environ.get("NHACTIN_DATA_DIR")
+    if env:
+        os.makedirs(env, exist_ok=True)
+        return env
     base = os.environ.get("APPDATA") or os.path.expanduser("~")
     path = os.path.join(base, "NhacTinFanpage")
     os.makedirs(path, exist_ok=True)
@@ -257,22 +262,27 @@ def parse_fb_time(s):
 
 
 MSG_LIMIT = 50  # lấy giờ của tối đa 50 tin gần nhất mỗi hội thoại (chỉ giờ gửi, không lấy nội dung)
-_expanded_ok = {"v": True}  # Facebook không cho lấy giờ tin → tự chuyển sang đếm theo khách
+# {page_id: False} khi Facebook không cho lấy giờ tin của page đó → page đó tự chuyển sang đếm theo khách.
+# Thiếu = True (mỗi page tự thử lại, page này lỗi không kéo page khác).
+_expanded_ok = {}
 
 
 def summarize_today(conversation_pages, since_utc):
     """Tổng hợp tin chưa đọc hôm nay trên các trang hội thoại (mới nhất trước).
 
     Trả về {"khach": số khách, "tin": tổng tin chưa đọc,
-            "times": [[giờ các tin chưa đọc của từng khách], ...] hoặc None nếu không có giờ tin}.
+            "times": [[giờ các tin chưa đọc của từng khách], ...] hoặc None nếu không có giờ tin,
+            "conv_ids": [id mọi hội thoại có cập nhật hôm nay, kể cả đã đọc]}.
     """
-    khach, tin, times, have_times = 0, 0, [], True
+    khach, tin, times, have_times, conv_ids = 0, 0, [], True, []
     for page in conversation_pages:
         stop = False
         for c in page:
             if parse_fb_time(c["updated_time"]) < since_utc:
                 stop = True
                 break
+            if c.get("id"):
+                conv_ids.append(str(c["id"]))
             n = int(c.get("unread_count") or 0)
             if n <= 0:
                 continue
@@ -286,7 +296,7 @@ def summarize_today(conversation_pages, since_utc):
             times.append(sorted(t for t in ts if t >= since_utc) or [parse_fb_time(c["updated_time"])])
         if stop:
             break
-    return {"khach": khach, "tin": tin, "times": times if have_times else None}
+    return {"khach": khach, "tin": tin, "times": times if have_times else None, "conv_ids": conv_ids}
 
 
 def count_clusters(times, gap_min):
@@ -311,22 +321,28 @@ def count_unread_today(conversation_pages, since_utc):
     return r["khach"], r["tin"]
 
 
-def _iter_conversation_pages(page_id, token, fields):
+def _iter_conversation_pages(page_id, token, fields, max_pages=None, paging=None):
+    """Từng trang hội thoại (mới nhất trước), tối đa `max_pages` trang (mặc định MAX_PAGES).
+
+    `paging` (dict, tuỳ chọn) nhận "more": True nếu đã đọc đủ số trang mà Facebook vẫn còn trang sau.
+    """
     params = urllib.parse.urlencode({"fields": fields, "limit": 25, "access_token": token})
     url = f"{GRAPH_BASE}/{page_id}/conversations?{params}"
-    for _ in range(MAX_PAGES):
+    for _ in range(MAX_PAGES if max_pages is None else max_pages):
         js = fb_get(url, token)
         yield js.get("data", [])
         url = (js.get("paging") or {}).get("next")
         if not url:
             return
+    if paging is not None:
+        paging["more"] = True
 
 
 def fetch_summary(page_id, token, now=None):
     """Một lần gọi Facebook: số khách, số tin chưa đọc và giờ các tin đó (không lấy nội dung)."""
     page_id, token = page_id.strip(), token.strip()
     since = start_of_today_utc(now)
-    if _expanded_ok["v"]:
+    if _expanded_ok.get(page_id, True):
         try:
             fields = f"unread_count,updated_time,messages.limit({MSG_LIMIT}){{created_time}}"
             return summarize_today(_iter_conversation_pages(page_id, token, fields), since)
@@ -335,8 +351,86 @@ def fetch_summary(page_id, token, now=None):
             # Lỗi khác (token, giới hạn, Page ID sai, trục trặc tạm thời mã 1/2…) → báo lên để vòng theo dõi tự thử lại.
             if e.code != 100 or "does not exist" in str(e).lower():
                 raise
-            _expanded_ok["v"] = False
+            _expanded_ok[page_id] = False
     return summarize_today(_iter_conversation_pages(page_id, token, "unread_count,updated_time"), since)
+
+
+INSIGHTS_NEW_CONV_METRIC = "page_messages_new_conversations_unique"
+
+
+def _vn_midnight(day):
+    """'YYYY-MM-DD' → 00:00 giờ VN của ngày đó (datetime có múi giờ)."""
+    return datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=VN_TZ)
+
+
+def fetch_insights_new_conversations(page_id, token, since_day, until_day):
+    """Số khách nhắn mới mỗi ngày theo Facebook: {'YYYY-MM-DD': số}, cho các ngày since_day..until_day.
+
+    since/until gửi lên Graph dạng Unix timestamp (00:00 VN của since_day và của ngày sau until_day).
+    `end_time` của Meta là LÚC KẾT THÚC kỳ ngày (nửa đêm giờ Thái Bình Dương) → ngày = ngày UTC của end_time trừ 1.
+    Ngày của Facebook theo giờ Thái Bình Dương, không phải giờ VN (xấp xỉ chấp nhận được).
+    Facebook từ chối (thiếu quyền read_insights, page < 100 lượt thích…) → FbError.
+    """
+    page_id, token = page_id.strip(), token.strip()
+    since = int(_vn_midnight(since_day).timestamp())
+    until = int((_vn_midnight(until_day) + timedelta(days=1)).timestamp())
+    params = urllib.parse.urlencode({"metric": INSIGHTS_NEW_CONV_METRIC, "period": "day",
+                                     "since": since, "until": until, "access_token": token})
+    js = fb_get(f"{GRAPH_BASE}/{page_id}/insights?{params}", token)
+    out = {}
+    for metric in js.get("data") or []:
+        if metric.get("name") != INSIGHTS_NEW_CONV_METRIC:
+            continue
+        for v in metric.get("values") or []:
+            try:
+                day = (parse_fb_time(v["end_time"]).astimezone(timezone.utc).date() - timedelta(days=1)).isoformat()
+                value = int(v.get("value") or 0)
+            except (KeyError, TypeError, ValueError):
+                continue  # dòng lạ của Facebook: bỏ qua, không làm hỏng cả kết quả
+            if since_day <= day <= until_day:
+                out[day] = value
+    return out
+
+
+def fetch_customer_messages(page_id, token, since_utc, until_utc):
+    """Tin KHÁCH gửi (không lấy tin của page) có since_utc <= giờ gửi < until_utc.
+
+    Trả về (messages, truncated): messages = [{"id", "conv_id", "text", "created"}];
+    truncated = True khi đã đọc đủ MAX_PAGES trang hội thoại mà chưa về tới since_utc (còn tin chưa đọc tới).
+    Nội dung tin chỉ nằm trong bộ nhớ của người gọi, hàm này không ghi ở đâu cả.
+    """
+    page_id, token = page_id.strip(), token.strip()
+    fields = "id,updated_time,messages.limit(25){id,message,from,created_time}"
+    paging = {"more": False}
+    out = []
+    for page in _iter_conversation_pages(page_id, token, fields, paging=paging):
+        for c in page:
+            if parse_fb_time(c["updated_time"]) < since_utc:
+                return out, False
+            for m in (c.get("messages") or {}).get("data") or []:
+                text = m.get("message") or ""
+                sender = str((m.get("from") or {}).get("id", ""))
+                if not text or not m.get("created_time") or sender == page_id:
+                    continue
+                created = parse_fb_time(m["created_time"])
+                if since_utc <= created < until_utc:
+                    out.append({"id": str(m.get("id", "")), "conv_id": str(c.get("id", "")),
+                                "text": text, "created": created})
+    return out, paging["more"]
+
+
+def fetch_conversation_ids(page_id, token, since_utc, max_pages=40):
+    """[(conv_id, updated_time)] của mọi hội thoại cập nhật từ since_utc (mới nhất trước), tối đa max_pages trang."""
+    page_id, token = page_id.strip(), token.strip()
+    out = []
+    for page in _iter_conversation_pages(page_id, token, "id,updated_time", max_pages=max_pages):
+        for c in page:
+            updated = parse_fb_time(c["updated_time"])
+            if updated < since_utc:
+                return out
+            if c.get("id"):
+                out.append((str(c["id"]), updated))
+    return out
 
 
 def fetch_unread_today(page_id, token, now=None):
@@ -537,11 +631,12 @@ TEMPLATE_VARS = {
     "cho_tu": "giờ của tin chưa đọc cũ nhất",
     "cho_phut": "khách đã chờ bao nhiêu phút",
     "may": "tên máy đang chạy app",
+    "tram": "tên trạm (đặt ở Cài đặt chung)",
 }
 
 SAMPLE_VALUES = {
     "page": "Shop ABC", "tin_chua_doc": "7", "khach": "2", "luot": "3", "gio": "09:26", "ngay": "05/12/2026",
-    "lan": "2", "cho_tu": "09:16", "cho_phut": "10", "may": "DESKTOP-01",
+    "lan": "2", "cho_tu": "09:16", "cho_phut": "10", "may": "DESKTOP-01", "tram": "Quầy 1",
 }
 
 _VAR_RE = re.compile(r"\{(\w+)\}")
@@ -567,21 +662,20 @@ def _line_head(icon, title, page_name):
 
 def msg_token_bad(page_name, reason):
     return (f"{_line_head('⚠️', 'LỖI', page_name)}\n"
-            f"🔹 Máy: {pc_name()}\n"
             f"🔹 {reason}\n"
             f"👉 Đang KHÔNG kiểm tra được tin. Mở app → nút Hướng dẫn")
 
 
 def msg_rate_limited(page_name, minutes):
     return (f"{_line_head('⚠️', 'Facebook tạm giới hạn', page_name)}\n"
-            f"🔹 Máy: {pc_name()}\n"
             f"🔹 Tạm kiểm tra mỗi {minutes} phút, tự trở lại bình thường")
 
 
+# msg_app_on/off/exit/updated giữ nguyên chữ ký 1.x chỉ để test cũ giữ ý nghĩa; bản 2.0 soạn tin
+# bật/tắt/thoát/cập nhật ở app_notices (gộp theo nơi nhận, có dòng 🏠 Trạm). `version` không còn hiện ra.
 def msg_app_on(page_name, remind_min, version, resumed=None):
     """resumed=(số lần đã nhắc, giờ bắt đầu) nếu app mở lại giữa một đợt nhắc trong ngày."""
     text = (f"{_line_head('▶️', 'BẮT ĐẦU theo dõi', page_name)}\n"
-            f"🔹 Máy: {pc_name()} · bản {version}\n"
             f"🔹 Nhắc tin chưa đọc mỗi {remind_min} phút")
     if resumed and resumed[0] > 0:
         count, since = resumed
@@ -592,27 +686,23 @@ def msg_app_on(page_name, remind_min, version, resumed=None):
 
 def msg_app_off(page_name):
     return (f"{_line_head('⏸️', 'ĐÃ TẮT theo dõi', page_name)}\n"
-            f"🔹 Máy: {pc_name()}\n"
             f"⚠️ Sẽ KHÔNG còn nhắc tin chưa đọc")
 
 
 def msg_app_exit(page_name):
     return (f"{_line_head('⏹️', 'APP ĐÃ THOÁT', page_name)}\n"
-            f"🔹 Máy: {pc_name()}\n"
             f"⚠️ Sẽ KHÔNG còn nhắc tin chưa đọc")
 
 
 def msg_app_updated(page_name, old, new):
     return (f"{_line_head('🔄', 'CẬP NHẬT', page_name)}\n"
-            f"🔹 Máy: {pc_name()}\n"
             f"🔹 Bản {old} → {new}, cài đặt giữ nguyên")
 
 
 def msg_test(now, label=None):
     return (f"🧪 Tin thử | {now:%H:%M}\n"
             + (f"🔹 Gửi tới: {label}\n" if label else "")
-            + f"🔹 Máy: {pc_name()}\n"
-            f"🔹 Bot Zalo gửi được tin ✔")
+            + "🔹 Bot Zalo gửi được tin ✔")
 
 
 # ---------------------------------------------------------------- khởi động cùng Windows
@@ -761,6 +851,7 @@ class Monitor:
             "lan": max(self.streak_count, 1),
             "cho_tu": f"{start:%H:%M}", "cho_phut": max(0, int((now - start).total_seconds() // 60)),
             "may": pc_name(),
+            "tram": cfg.get("station_name", ""),
         }
 
     def run_once(self):

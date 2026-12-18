@@ -1,0 +1,509 @@
+# Bộ từ khoá "Khách hay hỏi gì" cho quán ăn / nhà hàng / quán cà phê (F&B).
+#
+# Cách sửa:
+# - Mỗi dòng là MỘT cụm từ. Dòng bắt đầu bằng dấu # là ghi chú, dòng trống bị bỏ qua.
+# - Tên nhóm đặt trong ngoặc vuông, ví dụ [Đặt bàn]. Tên nhóm viết thường, không dùng dấu gạch hay dấu phẩy.
+# - Viết hoa hay viết thường đều được; "hòa" và "hoà", "thúy" và "thuý" được coi là một.
+# - Cụm dài nhất thắng: "ghế em bé" được tính một lần cho Trẻ em, chữ "em bé" bên trong không bị đếm thêm.
+# - Cụm từ 2 chữ trở lên cũng khớp khi khách gõ không dấu ("dat ban" khớp "đặt bàn").
+#   Cụm MỘT chữ chỉ khớp đúng y hệt ("cay" không khớp "cây", "bé" không khớp "be").
+# - Số (giờ, giá, số điện thoại) không bao giờ được dùng để so khớp, đừng ghi số vào cụm từ.
+# - Nhóm [_bỏ qua] KHÔNG BAO GIỜ được đếm: dùng cho câu chào, cảm ơn… để chúng không thành "từ chưa phân loại".
+# - Sửa xong chỉ áp dụng cho tin nhắn về sau (tin cũ không được giữ lại để chạy lại).
+
+[Đặt bàn]
+đặt bàn
+đặt chỗ
+đặt trước
+đặt bàn trước
+giữ bàn
+giữ chỗ
+book bàn
+book chỗ
+booking
+còn bàn
+còn chỗ
+bàn trống
+hết bàn
+hết chỗ
+lấy bàn
+dat ban
+dat cho
+dat truoc
+giu ban
+giu cho
+book ban
+con ban
+con cho
+ban trong
+het ban
+
+[Thực đơn]
+thực đơn
+menu
+có món gì
+món gì
+món mới
+món đặc biệt
+món ăn
+món chính
+món nào ngon
+gọi món
+đồ uống
+nước uống
+đồ ăn
+có ngon không
+ngon không
+ngon ko
+ngon k
+thuc don
+mon gi
+mon moi
+mon an
+do uong
+do an
+goi mon
+co ngon khong
+
+[Combo]
+combo
+set ăn
+set menu
+suất
+suất ăn
+phần ăn
+khẩu phần
+combo gia đình
+mấy người ăn
+đủ cho
+mâm
+buffet
+set an
+suat an
+phan an
+khau phan
+may nguoi an
+du cho
+
+[Giá]
+bảng giá
+giá bao nhiêu
+bao nhiêu tiền
+nhiêu tiền
+giá cả
+giá sao
+giá nhiêu
+giá thế nào
+giá như nào
+giá bn
+báo giá
+hỏi giá
+xin giá
+mấy tiền
+bn tiền
+bang gia
+gia bao nhieu
+bao nhieu tien
+bnhiu tien
+nhiu tien
+gia sao
+gia nhieu
+gia ca
+gia bn
+bao gia
+hoi gia
+xin gia
+may tien
+bn tien
+
+[Khuyến mãi]
+khuyến mãi
+khuyến mại
+ưu đãi
+giảm giá
+có giảm
+mã giảm
+voucher
+sale
+flash sale
+km
+đồng giá
+happy hour
+discount
+quà tặng
+tặng kèm
+khuyen mai
+uu dai
+giam gia
+co giam
+ma giam
+dong gia
+qua tang
+tang kem
+
+[Giao hàng]
+freeship
+free ship
+ship
+shipper
+có ship
+phí ship
+giao hàng
+giao tận nơi
+giao tận nhà
+giao đồ
+mang về
+mang đi
+take away
+takeaway
+grabfood
+shopeefood
+giao hang
+giao tan noi
+giao tan nha
+phi ship
+co ship
+mang ve
+
+[Giờ mở cửa]
+giờ mở cửa
+mở cửa
+đóng cửa
+mấy giờ mở
+mấy giờ đóng
+mở tới mấy giờ
+mở đến mấy giờ
+còn mở
+giờ hoạt động
+giờ giấc
+nghỉ lễ
+nghỉ tết
+hôm nay nghỉ
+gio mo cua
+mo cua
+dong cua
+may gio mo
+may gio dong
+con mo
+gio hoat dong
+nghi le
+nghi tet
+
+[Địa chỉ gửi xe]
+địa chỉ
+ở đâu
+chỗ nào
+đường nào
+chi nhánh
+cơ sở
+vị trí
+định vị
+chỉ đường
+google map
+location
+gửi xe
+đậu xe
+đỗ xe
+để xe
+giữ xe
+bãi xe
+chỗ gửi xe
+dia chi
+o dau
+duong nao
+chi nhanh
+vi tri
+gui xe
+dau xe
+do xe
+giu xe
+bai xe
+
+[Trẻ em]
+trẻ em
+em bé
+ghế em bé
+ghế trẻ em
+ghế ăn dặm
+ghế cao
+trẻ nhỏ
+trẻ con
+con nít
+cho bé
+các bé
+khu vui chơi
+tre em
+em be
+ghe em be
+ghe tre em
+ghe an dam
+tre nho
+tre con
+con nit
+cho be
+cac be
+khu vui choi
+
+[Khẩu vị]
+cay
+không cay
+ít cay
+độ cay
+cay không
+cay ko
+chay
+ăn chay
+món chay
+dị ứng
+hải sản
+mặn
+ngọt
+ít ngọt
+ít đường
+không hành
+không rau
+ăn kiêng
+đậu phộng
+bột ngọt
+khẩu vị
+vegan
+khong cay
+it cay
+do cay
+an chay
+mon chay
+di ung
+hai san
+it ngot
+khong hanh
+an kieng
+khau vi
+
+[Tiệc sự kiện]
+tiệc
+đặt tiệc
+sinh nhật
+tổ chức
+liên hoan
+sự kiện
+hội nghị
+phòng riêng
+phòng vip
+tất niên
+tân niên
+họp lớp
+thôi nôi
+đầy tháng
+team building
+bao trọn
+trang trí
+tiec
+dat tiec
+sinh nhat
+to chuc
+lien hoan
+su kien
+phong rieng
+tat nien
+hop lop
+thoi noi
+bao tron
+trang tri
+
+[Thanh toán]
+thanh toán
+ck
+chuyển khoản
+stk
+số tài khoản
+cọc
+đặt cọc
+tiền cọc
+hoá đơn
+xuất hoá đơn
+hoá đơn đỏ
+vat
+quẹt thẻ
+cà thẻ
+tiền mặt
+momo
+vnpay
+zalopay
+mã qr
+thanh toan
+chuyen khoan
+so tai khoan
+dat coc
+tien coc
+hoa don
+xuat hoa don
+quet the
+tien mat
+ma qr
+
+[Phàn nàn]
+không ngon
+ko ngon
+k ngon
+chưa ngon
+chưa tới
+dở
+tệ
+chờ lâu
+đợi lâu
+lâu quá
+chậm quá
+phục vụ chậm
+ra món chậm
+thái độ kém
+thái độ tệ
+nguội
+nhạt
+mặn quá
+bẩn
+mất vệ sinh
+sai món
+nhầm món
+thiếu món
+tính sai
+tính tiền sai
+chặt chém
+đắt quá
+đau bụng
+ngộ độc
+thất vọng
+không hài lòng
+khiếu nại
+phàn nàn
+khong ngon
+chua ngon
+cho lau
+doi lau
+lau qua
+cham qua
+phuc vu cham
+thai do kem
+man qua
+mat ve sinh
+sai mon
+nham mon
+thieu mon
+chat chem
+dau bung
+ngo doc
+that vong
+khong hai long
+khieu nai
+
+[Khen]
+ngon
+ngon quá
+rất ngon
+ngon lắm
+tuyệt vời
+xuất sắc
+hài lòng
+rất hài lòng
+phục vụ tốt
+thái độ tốt
+nhiệt tình
+thân thiện
+sẽ quay lại
+quay lại ủng hộ
+ủng hộ
+không gian đẹp
+quán đẹp
+view đẹp
+rất thích
+recommend
+ngon qua
+rat ngon
+ngon lam
+tuyet voi
+xuat sac
+hai long
+phuc vu tot
+nhiet tinh
+than thien
+se quay lai
+ung ho
+khong gian dep
+quan dep
+
+[Tuyển dụng]
+tuyển dụng
+tuyển
+tuyển nhân viên
+tuyển nv
+còn tuyển
+xin việc
+ứng tuyển
+việc làm
+làm thêm
+part time
+parttime
+full time
+cv
+lương
+tuyen dung
+tuyen nhan vien
+tuyen nv
+con tuyen
+xin viec
+ung tuyen
+viec lam
+lam them
+
+[Tin tự động quảng cáo]
+tôi muốn biết thêm thông tin
+tôi muốn biết thêm
+cho tôi biết thêm
+cho tôi biết thêm thông tin
+tôi quan tâm đến
+tôi quan tâm
+tôi có thể biết thêm
+tôi có thể nhận thêm thông tin
+có ai ở đó không
+thông tin thêm
+can i get more info
+is this available
+more info
+toi muon biet them
+toi muon biet them thong tin
+cho toi biet them
+toi quan tam
+co ai o do khong
+
+[_bỏ qua]
+xin chào
+chào shop
+chào bạn
+chào quán
+chào ad
+cảm ơn
+cám ơn
+cảm ơn shop
+cảm ơn nhiều
+thank you
+thanks
+thank
+tks
+ok shop
+oki
+okie
+dạ vâng
+alo shop
+shop ơi
+ad ơi
+hello shop
+hi shop
+xin chao
+chao shop
+cam on
+sđt
+số điện thoại
+so dien thoai
+inbox
+ib
+mail
+email
