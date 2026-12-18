@@ -61,7 +61,7 @@ NhacTinFanpage/
 - **Nhắc tin chưa đọc:** mỗi *X* phút (mặc định 10) app đếm tin của từng page. Còn tin chưa đọc thì nhắc Zalo (Nhắc lần 1, 2…). Đọc hết thì báo "✅" một lần. Khách nhắn thêm giữa hai lần nhắc **không** sinh thêm tin báo.
 - **Đếm theo khách và lượt nhắn, không đếm từng dòng:** khách gõ 100 dòng liền nhau vẫn chỉ là **1 lượt**. Các tin cách nhau dưới *Y* phút (mặc định 15) gộp thành 1 lượt. "Chờ từ" là giờ của tin chưa đọc **cũ nhất**.
 - **Tắt/mở app không reset bộ đếm:** mở lại app trong cùng ngày thì nhắc tiếp từ lần *x+1*. Sang ngày mới thì đếm lại.
-- **Đếm tin ngay:** nút trên trang của page, coi như đến hạn nhắc ngay lúc bấm.
+- **Kiểm tra ngay:** nút ở đầu trang của page, coi như đến hạn nhắc ngay lúc bấm.
 - **Giờ làm việc** riêng từng page. Ngoài giờ app không gọi Facebook.
 - **Một page lỗi không ảnh hưởng page khác:** token một page hỏng thì page đó báo lỗi, các page còn lại vẫn nhắc đúng giờ.
 - **Báo trạng thái app lên Zalo:** bắt đầu theo dõi ▶️, tắt ⏸️, thoát ⏹️, cập nhật phiên bản 🔄. Tắt được ở *Cài đặt*.
@@ -99,7 +99,7 @@ Hướng dẫn từng bước có hình chữ và tên nút tiếng Anh nằm tr
 
 1. Giải nén zip vào chỗ cố định (ví dụ *Tài liệu*) → bấm đúp `NhacTinFanpage.exe`. Windows cảnh báo thì bấm *More info → Run anyway* (app chưa mua chữ ký số).
 2. Trình duyệt mở trang của app. Vào **Cài đặt**: dán **Token bot Zalo**, đặt **Tên trạm** (ví dụ `Quầy 1`), tick **Tự mở cùng Windows** → Lưu.
-3. Vào **Nơi nhận** → **Lấy ID** → trong 2 phút nhắn cho bot từ mỗi nơi muốn nhận (trong nhóm: gõ `@`, **chọn bot trong danh sách**, gõ thêm chữ rồi gửi) → đặt tên dễ nhớ → Thêm → **Gửi thử**.
+3. Vào **Nơi nhận Zalo** → **Bắt đầu tìm** → trong 2 phút nhắn cho bot từ mỗi nơi muốn nhận (trong nhóm: gõ `@`, **chọn bot trong danh sách**, gõ thêm chữ rồi gửi) → đặt tên dễ nhớ → Thêm → **Gửi thử**.
 4. Về **Tổng quan** → **+ Thêm page** → dán Page Token → **Kiểm tra** → tick nơi nhận → **Thêm**. Làm lại cho từng page.
 5. Chỉnh Windows để máy **không tự ngủ** trong giờ làm (Settings → System → Power → Sleep: Never).
 
@@ -109,11 +109,11 @@ Mở lại giao diện về sau: chuột phải icon lá cờ → **Mở giao di
 
 | Trang | Dùng để |
 |---|---|
-| **Tổng quan** | Danh sách page: tên, trạng thái, số khách đang chờ, công tắc bật/tắt. Nút **+ Thêm page**, nút **Thoát**. |
-| **Trang của một page** | Tab *Cài đặt* (nơi nhận, chu kỳ nhắc, gộp tin, giờ làm, báo khi đọc hết, mẫu tin chung hay riêng, đổi token, **Đếm tin ngay**), tab *Khách mới*, tab *Khách hay hỏi gì*. |
-| **Nơi nhận** | Người/nhóm Zalo dùng chung. Bấm một nơi để xem nó nhận tin của page nào; đổi tên, **Gửi thử**, xoá. **Lấy ID** để thêm nơi mới. |
+| **Tổng quan** | Dòng tóm tắt (khách đang chờ, page có tin chưa đọc) + mỗi page một thẻ: tên, trạng thái, số khách chờ, lần kiểm tra tới, công tắc bật/tắt. Nút **+ Thêm page**. Nút **Thoát app** nằm ở cuối **Cài đặt**. |
+| **Trang của một page** | Đầu trang: trạng thái, công tắc Theo dõi, **Kiểm tra ngay**. Tab *Tổng quan* (khách chờ, khách mới, top chủ đề, nơi nhận), tab *Khách mới*, tab *Khách hay hỏi gì*, tab *Cài đặt page* (nơi nhận, chu kỳ nhắc, gộp tin nhắn liền nhau, giờ làm, báo khi đọc hết, mẫu tin chung hay riêng kèm xem trước tin Zalo thật, đổi token). |
+| **Nơi nhận Zalo** | Bot gửi tin + mỗi người/nhóm Zalo một thẻ: nhận tin của page nào, loại tin gì; đổi tên, **Gửi thử**, xoá. **Bắt đầu tìm** để thêm nơi mới. |
 | **Từ khoá** | Bộ từ khoá của "Khách hay hỏi gì": thêm/xoá cụm từ, xếp từ chưa phân loại vào nhóm hoặc bỏ qua, xuất/nhập file Excel (CSV). |
-| **Cài đặt** | Token bot Zalo, tên trạm, mẫu tin chung, báo Zalo khi bật/tắt/thoát, tự mở cùng Windows. |
+| **Cài đặt** | Bot Zalo (token, tên bot, **Kiểm tra bot**), tên trạm, mẫu tin chung kèm xem trước, tin báo trạng thái app (xem ví dụ bật/tắt/thoát/cập nhật), tự mở cùng Windows, **Thoát app**. |
 | **Nhật ký** | Những việc app vừa làm và lỗi (không có token). |
 | **Hướng dẫn** | Cùng nội dung với `HUONG_DAN.html`, mở được khi không có mạng. |
 
@@ -224,7 +224,7 @@ nhac-tin-fanpage/
 │   ├── migrate_v1.py         # chuyển cài đặt từ bản 1.x
 │   ├── app_notices.py        # tin bật/tắt/thoát/cập nhật gộp theo nơi nhận
 │   ├── web_server.py, web_api.py, web_auth.py, web/   # giao diện web cục bộ
-│   ├── zalo_listener.py      # nút Lấy ID
+│   ├── zalo_listener.py      # nút Bắt đầu tìm (thêm nơi nhận)
 │   ├── app_log.py            # nhật ký (che token)
 │   └── help_page.py          # trang Hướng dẫn (giao diện + HUONG_DAN.html)
 ├── tests/                    # unittest, Facebook/Zalo giả (fake_servers.py), không cần mạng

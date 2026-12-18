@@ -303,6 +303,25 @@ class ServerRouteTests(unittest.TestCase):
         status, _, body = self.h.raw("HEAD", "/app.js")
         self.assertEqual((status, body), (200, b""))
 
+    def test_flag_favicons_match_tray_colours(self):
+        # Một icon cho mỗi màu của icon khay (cam = theo dõi, đỏ = tin chưa đọc/lỗi, xám = tắt), không cần đăng nhập.
+        for path, colour in (("/favicon.svg", "#f97316"), ("/favicon-unread.svg", "#dc2626"),
+                             ("/favicon-off.svg", "#9ca3af")):
+            status, headers, body = self.h.raw("GET", path)
+            self.assertEqual(status, 200, path)
+            self.assertTrue(headers["content-type"].startswith("image/svg+xml"), headers["content-type"])
+            text = body.decode("utf-8")
+            self.assertIn(colour, text, path)
+            self.assertNotIn("<script", text)
+            self.assertNotIn("href", text)
+
+    def test_every_html_page_links_the_favicon(self):
+        _, _, index = self.h.raw("GET", "/")
+        _, _, guide = self.h.raw("GET", "/huong-dan")
+        _, _, expired = self.h.raw("GET", "/login?k=bad")
+        for name, body in (("index", index), ("huong-dan", guide), ("login hết hạn", expired)):
+            self.assertIn('rel="icon" href="/favicon.svg"', body.decode("utf-8"), name)
+
     def test_paths_outside_allowlist_are_404(self):
         for path in ("/../core.py", "/%2e%2e/core.py", "/..%2fcore.py", "/web/..\\core.py", "/app.js%00",
                      "/index.html", "/web/app.js", "/core.py", "/favicon.ico", "//core.py", "/APP.JS"):

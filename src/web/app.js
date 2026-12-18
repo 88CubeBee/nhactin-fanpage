@@ -7,6 +7,9 @@
  * - Không gán style nội tuyến; trạng thái hiển thị bằng classList / thuộc tính hidden.
  * - Mọi yêu cầu đi qua MỘT hàm api(): luôn gửi "X-Requested-With: nhactin" (server từ chối lệnh sửa thiếu header này).
  * - 409 "stale" → thanh báo "Tải lại"; 401 → màn hình "mở lại từ icon lá cờ ở khay".
+ *
+ * Bố cục file: hằng số → gọi API → dựng phần tử → khối giao diện dùng chung → biểu đồ → bot/nơi nhận → mẫu tin
+ * → từng màn hình (#/, #/them-page, #/page/{id}[/tab], #/noi-nhan, #/tu-khoa, #/cai-dat, #/nhat-ky) → định tuyến.
  */
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -22,6 +25,9 @@ const ROUTES = {
   settings: "#/cai-dat",
   log: "#/nhat-ky",
 };
+/** Thẻ trong trang của một page: đuôi #hash → tên thẻ. Đuôi rỗng = "Tổng quan". */
+const PAGE_TABS = { "": "overview", "khach-moi": "stats", "chu-de": "topics", "cai-dat": "settings" };
+const PAGE_TAB_LABEL = { overview: "Tổng quan", stats: "Khách mới", topics: "Khách hay hỏi gì", settings: "Cài đặt page" };
 const NAV_OF_ROUTE = {
   overview: "tong-quan", addPage: "tong-quan", page: "tong-quan",
   recipients: "noi-nhan", keywords: "tu-khoa", settings: "cai-dat", log: "nhat-ky",
@@ -42,14 +48,16 @@ const SOURCE_LABEL = {
 };
 const SKIP_TOPIC = "_bỏ qua";
 const EXISTS_PAGE = "Page này đã có trong danh sách";
+const PREVIEW_HINT = "Tên page và trạm là thật; giờ và số khách là ví dụ.";
+const ATTR_OK = /^(aria-[a-z]+|role|data-[a-z-]+)$/;
 
 const app = document.getElementById("app");
 const bannerArea = document.getElementById("banner");
 let renderSeq = 0;
 let stopped = false;
 let timers = [];
-let pageTab = "settings";
-let selectedRecipient = null;
+/** Trang page đang mở: đổi thẻ trong cùng page thì chỉ đổi thẻ, không tải lại cả trang. */
+let pageView = null;
 
 // ------------------------------------------------------------------ gọi API
 
@@ -78,7 +86,10 @@ async function api(method, path, body, rawBody) {
   }
   const type = res.headers.get("Content-Type") || "";
   const data = type.startsWith("application/json") ? await res.json().catch(() => null) : null;
-  if (res.ok) return data;
+  if (res.ok) {
+    if (path === "/api/state" && data) setTabIcon(data.tray_state);
+    return data;
+  }
   const code = (data && data.code) || "";
   if (res.status === 401) showGone();
   if (res.status === 409 && code === "stale") {
@@ -87,6 +98,23 @@ async function api(method, path, body, rawBody) {
   }
   throw new ApiError(res.status, code, (data && data.error) || "Có lỗi, thử lại.");
 }
+
+// ------------------------------------------------------------------ icon lá cờ trên tab (cùng màu icon khay)
+
+const TAB_ICONS = { off: "/favicon-off.svg", unread: "/favicon-unread.svg", error: "/favicon-unread.svg" };
+const TAB_ICON_DEFAULT = "/favicon.svg";
+
+/** tray_state của /api/state (off | ok | unread | error) → icon cờ xám / đỏ / cam, giống icon ở khay. */
+function setTabIcon(trayState) {
+  const icon = document.querySelector('link[rel="icon"]');
+  const want = TAB_ICONS[trayState] || TAB_ICON_DEFAULT;
+  if (icon && icon.getAttribute("href") !== want) icon.href = want;
+}
+
+// Mọi lần gọi /api/state đều cập nhật icon; màn hình không tự hỏi trạng thái thì hỏi nhẹ mỗi 15 giây.
+setInterval(() => {
+  if (!stopped && !document.hidden) api("GET", "/api/state").catch(() => {});
+}, 15000);
 
 // ------------------------------------------------------------------ dựng phần tử (chỉ textContent)
 
@@ -98,6 +126,7 @@ function append(node, children) {
   return node;
 }
 
+/** props: class, text, events, attrs (chỉ aria-*, role, data-*), còn lại gán thẳng thuộc tính DOM. */
 function el(tag, props, ...children) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(props || {})) {
@@ -106,7 +135,12 @@ function el(tag, props, ...children) {
     if (key === "class") node.className = value;
     else if (key === "text") node.textContent = String(value);
     else if (key === "events") for (const [ev, fn] of Object.entries(value)) node.addEventListener(ev, fn);
-    else node[key] = value;
+    else if (key === "attrs") {
+      for (const [name, v] of Object.entries(value)) {
+        if (!ATTR_OK.test(name)) throw new Error(`thuộc tính không cho phép: ${name}`);
+        node.setAttribute(name, String(v));
+      }
+    } else node[key] = value;
   }
   return append(node, children);
 }
@@ -122,8 +156,12 @@ function button(text, click, cls) {
   return el("button", { type: "button", class: cls, text, events: { click } });
 }
 
+function link(text, href) {
+  return el("a", { href, text });
+}
+
 function msgBox() {
-  return el("p", { class: "msg", role: "status" });
+  return el("p", { class: "msg", role: "status", attrs: { "aria-live": "polite" } });
 }
 
 function say(box, text, kind) {
@@ -155,13 +193,34 @@ function field(label, control, hint) {
 
 function checkbox(label, checked) {
   const input = el("input", { type: "checkbox", checked: !!checked });
-  return { input, node: el("label", {}, input, " " + label) };
+  return { input, node: el("label", { class: "check" }, input, " " + label) };
 }
 
 function toggleSwitch(checked, change, title) {
-  const input = el("input", { type: "checkbox", checked: !!checked, title });
+  const input = el("input", { type: "checkbox", checked: !!checked, title, attrs: { "aria-label": title } });
   input.addEventListener("change", () => change(input.checked, input));
   return el("label", { class: "switch", title }, input, el("span", { class: "knob" }));
+}
+
+/** Công tắc bật/tắt theo dõi một page (dùng ở Tổng quan và đầu trang page). */
+function pageSwitch(p, msg, onDone) {
+  return toggleSwitch(p.enabled, async (on, input) => {
+    input.disabled = true;
+    try {
+      const r = await api("POST", `/api/pages/${p.id}/enabled`, { enabled: on });
+      if (on && r && r.running === false) {
+        say(msg, `${p.name}: chưa chạy được. ${r.status_text || ""} App sẽ tự thử lại.`, "error");
+      } else {
+        say(msg, "");
+      }
+      if (onDone) onDone(on);
+    } catch (e) {
+      input.checked = !on;
+      if (e.status !== 401) say(msg, e.message, "error");
+    } finally {
+      input.disabled = false;
+    }
+  }, `Bật/tắt theo dõi ${p.name}`);
 }
 
 function intOrNull(input) {
@@ -189,13 +248,36 @@ function num(v) {
 }
 
 function dayLabel(start) {
-  const [y, m, d] = String(start).split("-");
+  const [, m, d] = String(start).split("-");
   return d && m ? `${d}/${m}` : String(start);
 }
 
 function monthLabel(start) {
   const [y, m] = String(start).split("-");
   return m ? `T${Number(m)}/${String(y).slice(2)}` : String(start);
+}
+
+/** "2026-12-08" → "08/12–14/12" (tuần thứ Hai → Chủ nhật). */
+function weekRange(start) {
+  const [y, m, d] = String(start).split("-").map(Number);
+  if (!y || !m || !d) return String(start);
+  const end = new Date(Date.UTC(y, m - 1, d + 6));
+  const two = (n) => String(n).padStart(2, "0");
+  return `${two(d)}/${two(m)}–${two(end.getUTCDate())}/${two(end.getUTCMonth() + 1)}`;
+}
+
+function periodLabel(kind, start) {
+  if (kind === "week") return `Tuần ${weekRange(start)}`;
+  const [y, m] = String(start).split("-");
+  return m ? `Tháng ${Number(m)}/${String(y).slice(2)}` : String(start);
+}
+
+/** Thứ Hai của tuần hiện tại theo giờ máy, dạng yyyy-mm-dd. */
+function currentMonday() {
+  const now = new Date();
+  const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
+  const two = (n) => String(n).padStart(2, "0");
+  return `${monday.getFullYear()}-${two(monday.getMonth() + 1)}-${two(monday.getDate())}`;
 }
 
 function recipientName(r) {
@@ -211,41 +293,110 @@ function stopTimers() {
   timers = [];
 }
 
-// ------------------------------------------------------------------ thanh báo, màn hình hết phiên
+// ------------------------------------------------------------------ khối giao diện dùng chung
 
-function showStale() {
-  if (bannerArea.querySelector(".stale")) return;
-  bannerArea.append(el("div", { class: "banner error stale" },
-    el("span", { text: STALE_TEXT }),
-    button("Tải lại", () => location.reload(), "primary")));
+/** Hàng điều khiển: bộ lọc bên trái, nút thao tác bên phải (dưới 560px thao tác xuống hàng riêng). */
+function toolbar(filters, actions) {
+  return el("div", { class: "toolbar" },
+    el("div", { class: "toolbar-filters" }, filters || []),
+    actions && actions.length ? el("div", { class: "toolbar-actions" }, actions) : null);
 }
 
-function showGone(title, text) {
-  stopped = true;
-  stopTimers();
-  document.getElementById("nav").hidden = true;
-  bannerArea.replaceChildren();
-  app.replaceChildren(el("div", { class: "card gone" },
-    el("h1", { text: title || "Phiên làm việc đã hết" }),
-    el("p", { text: text || GONE_TEXT })));
+/** Nút lọc dạng phân đoạn: options = [[value, label]]; nút đang chọn có aria-pressed=true. */
+function segmented(options, value, onChange, label) {
+  const buttons = {};
+  const node = el("div", { class: "seg", attrs: { role: "group", "aria-label": label || "Chọn" } });
+  const set = (v) => {
+    Object.entries(buttons).forEach(([k, b]) => b.setAttribute("aria-pressed", String(k === v)));
+  };
+  for (const [v, text] of options) {
+    buttons[v] = button(text, () => {
+      set(v);
+      onChange(v);
+    });
+    node.append(buttons[v]);
+  }
+  set(value);
+  return node;
 }
 
-function showViewError(e) {
-  if (stopped) return;
-  app.replaceChildren(el("div", { class: "card" },
-    el("p", { class: "msg error", text: e.message || "Có lỗi, thử lại." }),
-    button("Thử lại", render)));
+/** Trạng thái trống: biểu tượng · tiêu đề · một dòng · một thao tác. */
+function emptyState({ icon, title, text, action, warn }) {
+  return el("div", { class: warn ? "empty-state warn" : "empty-state" },
+    icon ? el("div", { class: "icon", text: icon, attrs: { "aria-hidden": "true" } }) : null,
+    el("div", { class: "title", text: title }),
+    text ? el("p", { class: "text", text }) : null,
+    action || null);
 }
 
-// ------------------------------------------------------------------ biểu đồ SVG
+function cardHead(title, ...right) {
+  return el("div", { class: "card-head" }, el("h2", { text: title }),
+    right.length ? el("div", { class: "card-actions" }, right) : null);
+}
 
-/** Biểu đồ cột đứng: items = [{label, value}]. */
-function barChart(items) {
-  const W = 640, H = 220, padX = 8, padTop = 20, padBottom = 26;
+function note(text) {
+  return el("p", { class: "note", text });
+}
+
+function statusPill(status, extraClass) {
+  const st = status || "off";
+  return el("span", { class: `status status-${st}${extraClass ? " " + extraClass : ""}`, text: STATUS_LABEL[st] || st });
+}
+
+/** Thanh lưu dính đáy form: báo "Có thay đổi chưa lưu" khi người dùng sửa. */
+function saveBar(saveBtn, msg) {
+  const dirtyText = el("span", { class: "dirty-text", text: "Có thay đổi chưa lưu", hidden: true });
+  const node = el("div", { class: "save-bar" }, dirtyText, msg || null, el("span", { class: "spacer" }), saveBtn);
+  let dirty = false;
+  return {
+    node,
+    markDirty() {
+      dirty = true;
+      dirtyText.hidden = false;
+      node.classList.add("dirty");
+    },
+    markClean() {
+      dirty = false;
+      dirtyText.hidden = true;
+      node.classList.remove("dirty");
+    },
+    isDirty: () => dirty,
+  };
+}
+
+/** Mọi input/change trong `container` (kể cả sự kiện tự phát có bubbles) → đánh dấu chưa lưu. */
+function watchDirty(container, bar) {
+  container.addEventListener("input", () => bar.markDirty());
+  container.addEventListener("change", () => bar.markDirty());
+}
+
+/** Khung giống tin Zalo: tên bot + bong bóng tin. */
+function zaloPreview(text, botName) {
+  const bubble = el("div", { class: "bubble", text: text || "" });
+  const node = el("div", { class: "zalo-preview", attrs: { "aria-label": "Tin Zalo sẽ gửi" } },
+    el("div", { class: "bot-name", text: `🤖 ${botName || "Bot Zalo"}` }), bubble);
+  return { node, set: (t) => { bubble.textContent = t || ""; } };
+}
+
+// ------------------------------------------------------------------ biểu đồ
+
+/**
+ * Biểu đồ cột đứng: items = [{label, value}].
+ * width = bề rộng thật của khung (đo bằng clientWidth) → chữ trong SVG giữ đúng cỡ trên điện thoại.
+ * compact: thấp, không ghi số trên cột. dense: khung hẹp → chỉ ghi nhãn cách một cột.
+ */
+function barChart(items, opts) {
+  const o = opts || {};
+  const W = Math.max(280, Math.min(760, Math.round(o.width || 640)));
+  const H = o.compact ? 96 : 220;
+  const padX = 8, padTop = o.compact ? 6 : 20, padBottom = 24;
+  const dense = o.dense || (W / Math.max(1, items.length)) < 44;
   const max = Math.max(1, ...items.map((i) => Number(i.value) || 0));
   const slot = (W - padX * 2) / Math.max(1, items.length);
   const bw = Math.min(42, slot * 0.6);
-  const chart = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": "Biểu đồ khách mới" });
+  const label = items.map((i) => `${i.label}: ${num(i.value)}`).join(", ");
+  const chart = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: o.compact ? "chart compact" : "chart", role: "img",
+    "aria-label": `${o.title || "Khách mới"} – ${label}` });
   chart.append(svg("line", { x1: padX, y1: H - padBottom, x2: W - padX, y2: H - padBottom, class: "axis" }));
   items.forEach((item, i) => {
     const v = Number(item.value) || 0;
@@ -253,117 +404,264 @@ function barChart(items) {
     const x = padX + i * slot + (slot - bw) / 2;
     const y = H - padBottom - h;
     chart.append(svg("rect", { x: x.toFixed(1), y, width: bw.toFixed(1), height: h, rx: 3, class: v ? "bar" : "bar empty" }));
-    chart.append(svg("text", { x: (x + bw / 2).toFixed(1), y: y - 5, "text-anchor": "middle", class: "value" }, num(v)));
-    chart.append(svg("text", { x: (x + bw / 2).toFixed(1), y: H - 8, "text-anchor": "middle" }, item.label));
+    if (!o.compact) chart.append(svg("text", { x: (x + bw / 2).toFixed(1), y: y - 5, "text-anchor": "middle", class: "value" }, num(v)));
+    const showLabel = !dense || (items.length - 1 - i) % 2 === 0;
+    if (showLabel) chart.append(svg("text", { x: (x + bw / 2).toFixed(1), y: H - 7, "text-anchor": "middle" }, item.label));
   });
   return chart;
 }
 
-/** Biểu đồ thanh ngang cho chủ đề: items = [{label, value}]. */
-function hbarChart(items) {
-  const W = 640, row = 30, labelW = 190, valueW = 110;
-  const H = Math.max(row, items.length * row);
-  const max = Math.max(1, ...items.map((i) => Number(i.value) || 0));
-  const chart = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": "Khách hay hỏi gì" });
-  items.forEach((item, i) => {
-    const v = Number(item.value) || 0;
-    const w = Math.max(2, Math.round((W - labelW - valueW) * v / max));
-    const y = i * row;
-    chart.append(svg("text", { x: 0, y: y + 19 }, item.label));
-    chart.append(svg("rect", { x: labelW, y: y + 6, width: w, height: row - 12, rx: 3, class: "hbar" }));
-    chart.append(svg("text", { x: labelW + w + 8, y: y + 19, class: "value" }, `${num(v)} khách hỏi`));
-  });
-  return chart;
+/** Danh sách xếp hạng chủ đề bằng HTML (chữ tự xuống dòng, đọc được trên điện thoại). */
+function rankList(topics) {
+  const top = Math.max(1, ...topics.map((t) => Number(t.count) || 0));
+  return el("ol", { class: "rank-list" }, topics.map((t, i) => el("li", {},
+    el("span", { class: "rank", text: String(i + 1) }),
+    el("span", { class: "name", text: t.topic }),
+    el("span", { class: "count", text: `${num(t.count)} khách` }),
+    el("progress", { max: top, value: Number(t.count) || 0, attrs: { "aria-label": `${t.topic}: ${num(t.count)} khách` } }))));
 }
 
-// ------------------------------------------------------------------ mẫu tin (dùng ở Cài đặt chung và mẫu riêng của page)
+// ------------------------------------------------------------------ bot Zalo và nơi nhận
 
-function templateEditor(label, key, value) {
-  const area = el("textarea", { value: value || "", placeholder: "Để trống = dùng mẫu mặc định" });
-  const preview = el("div", { class: "preview" });
-  const warn = el("p", { class: "msg error" });
+/** Bot từ /api/settings; bản server cũ chưa có zalo_bot thì suy từ zalo_token. */
+function botOf(settings) {
+  const b = settings && settings.zalo_bot;
+  if (b) return b;
+  const set = !!(settings && settings.zalo_token && settings.zalo_token.set);
+  return { set, id_hint: "", name: "" };
+}
+
+function botText(bot) {
+  if (!bot.set) return "";
+  if (bot.name) return `Bot “${bot.name}”${bot.id_hint ? ` (${bot.id_hint})` : ""}`;
+  return bot.id_hint ? `Bot ${bot.id_hint}` : "Bot Zalo";
+}
+
+/** Một dòng nói bot nào gửi tin; chưa có token thì là cảnh báo. */
+function botLine(bot, tail) {
+  if (!bot.set) {
+    return el("p", { class: "bot-line warn" }, "⚠ Chưa có token bot Zalo – chưa gửi được tin. ",
+      link("Mở Cài đặt →", ROUTES.settings));
+  }
+  return el("p", { class: "bot-line", text: `🤖 ${botText(bot)}${tail ? " " + tail : ""}` });
+}
+
+/** Tên hiện trên khung tin Zalo: tên bot, không có thì mã che, không có nữa thì "Bot Zalo". */
+function botLabel(bot) {
+  return bot.name || (bot.id_hint ? `Bot ${bot.id_hint}` : "Bot Zalo");
+}
+
+function recipientIcon(r) {
+  return r.is_group ? "👥" : "👤";
+}
+
+function recipientType(r) {
+  return r.is_group ? "Nhóm" : "Cá nhân";
+}
+
+/** Loại tin một nơi nhận được từ một page (theo cờ của page). */
+function recipientKinds(pg) {
+  return ["Nhắc tin chưa đọc", pg.notify_when_cleared ? "Đã đọc hết" : null,
+    pg.topics_enabled ? "Báo cáo tuần" : null, "Báo lỗi"].filter(Boolean);
+}
+
+/**
+ * Ô chọn nơi nhận (Thêm page, Cài đặt page). currentPageId: không đếm page đang sửa vào "đang nhận N page".
+ * Trả {node, ids()}.
+ */
+function recipientPicker(recipients, chosen, bot, currentPageId) {
+  const boxes = recipients.map((r) => {
+    const input = el("input", { type: "checkbox", checked: chosen.includes(r.id) });
+    const others = (r.pages || []).filter((pg) => pg.id !== currentPageId).length;
+    const use = others ? `đang nhận ${others} page${currentPageId ? " khác" : ""}` : "chưa nhận page nào khác";
+    const node = el("label", {}, input,
+      el("span", { class: "pick-main" },
+        el("span", { class: "pick-name", text: `${recipientIcon(r)} ${recipientName(r)}` }),
+        el("span", { class: "small muted", text: `${recipientType(r)} · ${currentPageId || others ? use : "chưa nhận page nào"}` })));
+    return { id: r.id, input, node };
+  });
+  const node = el("div", { class: "picker" },
+    botLine(bot, "sẽ gửi tới nơi bạn chọn."),
+    boxes.length
+      ? el("div", { class: "pick-list" }, boxes.map((b) => b.node))
+      : emptyState({ icon: "👥", title: "Chưa có nơi nhận Zalo", text: "Thêm người hoặc nhóm Zalo nhận tin nhắc (thêm sau cũng được).",
+        action: link("+ Thêm nơi nhận mới", ROUTES.recipients) }),
+    boxes.length ? el("p", { class: "small" }, link("+ Thêm nơi nhận mới", ROUTES.recipients)) : null);
+  return { node, ids: () => boxes.filter((b) => b.input.checked).map((b) => b.id) };
+}
+
+// ------------------------------------------------------------------ mẫu tin (Cài đặt page và Cài đặt chung)
+
+/** Giá trị ví dụ của từng biến (một lần gọi xem trước cho cả bảng biến), nhớ theo page. */
+const varExampleCache = new Map();
+function varExamples(vars, pageId) {
+  const key = String(pageId || "");
+  if (!varExampleCache.has(key)) {
+    const names = Object.keys(vars || {});
+    const body = { tpl: names.map((v) => `{${v}}`).join("\n"), key: "tpl_remind" };
+    if (pageId) body.page_id = pageId;
+    varExampleCache.set(key, api("POST", "/api/templates/preview", body)
+      .then((r) => Object.fromEntries(names.map((n, i) => [n, String(r.text || "").split("\n")[i] || ""])))
+      .catch(() => ({})));
+  }
+  return varExampleCache.get(key);
+}
+
+/**
+ * Một khối mẫu tin, luôn có khung xem trước tin Zalo thật.
+ * - mode "shared" (chỉ ở Cài đặt page): hiện mẫu chung đã điền tên page thật, không có ô sửa.
+ * - mode "custom": ô sửa (không bao giờ trống), bảng biến bấm để chèn, nút "Dùng lại mẫu mặc định".
+ * get(): "" khi nội dung trùng mẫu mặc định (để sau này đổi mặc định vẫn áp dụng); chưa sửa gì thì trả lại giá trị gốc.
+ */
+function templateBlock({ title, key, pageId, mode, customValue, sharedValue, defaults, vars, botName, allowShared, varsOpen }) {
+  const def = (defaults && defaults[key]) || "";
+  const sharedText = sharedValue || def;
+  const original = customValue || "";
+  let touched = false;
+  let current = mode;
+  const area = el("textarea", { value: original || sharedText, attrs: { "aria-label": title }, spellcheck: false });
+  const preview = zaloPreview("", botName);
+  const warn = el("p", { class: "msg error", role: "status" });
   let wait = null;
+
   async function refresh() {
+    const tpl = current === "custom" ? area.value : sharedText;
+    const body = { tpl, key };
+    if (pageId) body.page_id = pageId;
     try {
-      const r = await api("POST", "/api/templates/preview", { tpl: area.value, key });
-      preview.textContent = r.text;
-      warn.textContent = r.unknown_vars.length
-        ? `Biến không có: ${r.unknown_vars.map((v) => `{${v}}`).join(", ")} (sẽ giữ nguyên chữ)` : "";
+      const r = await api("POST", "/api/templates/preview", body);
+      preview.set(r.text);
+      warn.textContent = current === "custom" && r.unknown_vars.length
+        ? `⚠ Biến không có: ${r.unknown_vars.map((v) => `{${v}}`).join(", ")} (sẽ giữ nguyên chữ)` : "";
     } catch (e) {
-      warn.textContent = e.message;
+      if (e.status !== 401) warn.textContent = e.message;
     }
   }
-  area.addEventListener("input", () => {
+  const later = () => {
     clearTimeout(wait);
     wait = setTimeout(refresh, 400);
-  });
-  refresh();
-  return {
-    node: el("div", { class: "field" },
-      el("span", { class: "label", text: label }), area,
-      el("div", { class: "small muted", text: "Xem trước (số liệu mẫu):" }), preview, warn),
-    get: () => area.value,
   };
-}
+  area.addEventListener("input", () => {
+    touched = true;
+    later();
+  });
 
-function varsList(vars) {
-  return el("div", { class: "field" },
-    el("span", { class: "label", text: "Biến dùng được trong mẫu" }),
-    el("div", { class: "vars" }, Object.entries(vars || {}).map(([name, desc]) =>
-      el("span", { class: "var", title: desc, text: `{${name}}` }))),
-    el("div", { class: "hint", text: "Rê chuột lên biến để xem ý nghĩa." }));
+  function insert(text) {
+    area.focus();
+    area.setRangeText(text, area.selectionStart, area.selectionEnd, "end");
+    area.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  const resetBtn = button("Dùng lại mẫu mặc định", () => {
+    area.value = def;
+    area.dispatchEvent(new Event("input", { bubbles: true }));
+  }, "link");
+
+  const varRows = Object.entries(vars || {}).map(([name, desc]) => {
+    const example = el("td", { class: "hide-sm muted" });
+    const row = el("tr", {},
+      el("td", {}, el("code", { text: `{${name}}` })),
+      el("td", { text: desc }),
+      example,
+      el("td", {}, button("Chèn", () => insert(`{${name}}`), "link")));
+    return { name, example, row };
+  });
+  varExamples(vars, pageId).then((ex) => varRows.forEach((v) => { v.example.textContent = ex[v.name] || ""; }));
+  const varTable = el("details", { class: "vars", open: varsOpen !== false },
+    el("summary", { text: "Biến dùng được – bấm để chèn" }),
+    el("table", { class: "var-table" },
+      el("thead", {}, el("tr", {}, el("th", { text: "Biến" }), el("th", { text: "Ý nghĩa" }),
+        el("th", { class: "hide-sm", text: "Ví dụ" }), el("th", { text: "" }))),
+      el("tbody", {}, varRows.map((v) => v.row))));
+
+  const sharedLine = el("p", { class: "muted" }, "Đang dùng mẫu chung. ", link("Sửa mẫu chung →", ROUTES.settings));
+  const editor = el("div", { class: "tpl-editor" }, area,
+    el("div", { class: "row" }, resetBtn), warn, varTable);
+  const previewCol = el("div", { class: "tpl-preview" },
+    el("div", { class: "small label", text: "Tin Zalo sẽ gửi (giờ và số là ví dụ)" }),
+    preview.node, el("p", { class: "hint", text: PREVIEW_HINT }));
+  const grid = el("div", { class: "tpl-grid" }, editor, previewCol);
+  const node = el("div", { class: "tpl-block" }, el("h3", { text: title }), allowShared ? sharedLine : null, grid);
+
+  function setMode(m) {
+    current = m;
+    sharedLine.hidden = m !== "shared";
+    editor.hidden = m !== "custom";
+    grid.classList.toggle("single", m !== "custom");
+    refresh();
+  }
+  setMode(mode);
+  return {
+    node,
+    setMode,
+    get() {
+      if (!touched) return original;
+      return area.value.trim() === def.trim() ? "" : area.value;
+    },
+  };
 }
 
 // ------------------------------------------------------------------ #/ Tổng quan
 
-function overviewNode(state) {
-  const msg = msgBox();
-  const pages = state.pages || [];
-  const head = el("div", { class: "page-head" },
-    el("div", {}, el("h1", { text: "Tổng quan" }), el("p", { class: "muted", text: `🏠 Trạm: ${state.app.station}` })),
-    pages.length ? button("+ Thêm page", () => { location.hash = ROUTES.addPage; }, "primary") : null);
-  const banners = (state.app.banners || []).map((b) => el("div", { class: "banner", text: b }));
-  let body;
-  if (!pages.length) {
-    body = el("div", { class: "card empty" },
-      el("p", { text: "Dán token để thêm page đầu tiên" }),
-      button("+ Thêm page", () => { location.hash = ROUTES.addPage; }, "primary"),
-      el("p", { class: "small" }, el("a", { href: HELP_URL, target: "_blank", rel: "noopener", text: "Chưa biết lấy token? Xem Hướng dẫn" })));
-  } else {
-    body = el("div", { class: "card" }, el("table", {},
-      el("thead", {}, el("tr", {},
-        el("th", { text: "Page" }), el("th", { text: "Trạng thái" }), el("th", { class: "num", text: "Khách chờ" }),
-        el("th", { class: "hide-sm", text: "Kiểm tra lần tới" }), el("th", { text: "Theo dõi" }))),
-      el("tbody", {}, pages.map((p) => pageRow(p, msg)))));
-  }
-  const foot = el("div", { class: "row" },
-    el("span", { class: "spacer" }),
-    button("Thoát", quitApp, "danger"));
-  return el("div", {}, head, banners, msg, body, foot);
+function pageCard(p, msg) {
+  const status = p.status || "off";
+  const waiting = p.khach === null || p.khach === undefined ? "–" : String(p.khach);
+  return el("li", { class: `page-card st-${status}` },
+    el("a", { class: "page-card-main", href: `${ROUTES.page}${p.id}` },
+      el("span", { class: "pc-name", text: p.name }),
+      el("span", { class: "pc-status" }, statusPill(status),
+        p.status_text ? el("span", { class: "status-text", text: p.status_text }) : null),
+      el("span", { class: "pc-kpi" },
+        el("span", { class: "value", text: waiting }), el("span", { class: "name", text: "khách chờ" })),
+      el("span", { class: "pc-next small muted", text: p.enabled && p.next_run ? `lần tới ${hhmm(p.next_run)}` : "" })),
+    el("div", { class: "pc-switch" }, pageSwitch(p, msg)));
 }
 
-function pageRow(p, msg) {
-  const status = p.status || "off";
-  return el("tr", {},
-    el("td", {}, el("a", { href: `${ROUTES.page}${p.id}`, text: p.name })),
-    el("td", {}, el("span", { class: `status status-${status}`, text: STATUS_LABEL[status] || status }),
-      p.status_text ? el("span", { class: "status-text", text: p.status_text }) : null),
-    el("td", { class: "num", text: p.khach === null || p.khach === undefined ? "–" : String(p.khach) }),
-    el("td", { class: "hide-sm", text: p.enabled ? hhmm(p.next_run) : "" }),
-    el("td", {}, toggleSwitch(p.enabled, async (on, input) => {
-      input.disabled = true;
-      try {
-        const r = await api("POST", `/api/pages/${p.id}/enabled`, { enabled: on });
-        if (on && r && r.running === false) {
-          say(msg, `${p.name}: chưa chạy được. ${r.status_text || ""} App sẽ tự thử lại.`, "error");
-        }
-      } catch (e) {
-        input.checked = !on;
-        if (e.status !== 401) say(msg, e.message, "error");
-      } finally {
-        input.disabled = false;
-      }
-    }, "Bật/tắt theo dõi page này")));
+function overviewSummary(pages) {
+  const waiting = pages.reduce((n, p) => n + (Number(p.khach) || 0), 0);
+  const unread = pages.filter((p) => (Number(p.khach) || 0) > 0).length;
+  const on = pages.filter((p) => p.enabled).length;
+  return `${waiting} khách đang chờ · ${unread} page có tin chưa đọc · ${on}/${pages.length} page đang theo dõi`;
+}
+
+function overviewList(state, msg) {
+  const pages = state.pages || [];
+  if (!pages.length) {
+    return el("div", { class: "card" }, emptyState({ icon: "📄", title: "Dán token để thêm page đầu tiên",
+      text: "Mỗi page cần một token. Token chỉ lưu trên máy này.",
+      action: el("div", { class: "row center" }, button("+ Thêm page", () => { location.hash = ROUTES.addPage; }, "primary"),
+        el("a", { href: HELP_URL, target: "_blank", rel: "noopener", text: "Chưa biết lấy token? Xem Hướng dẫn" })) }));
+  }
+  return el("div", {},
+    el("p", { class: "summary", text: overviewSummary(pages) }),
+    el("ul", { class: "page-list" }, pages.map((p) => pageCard(p, msg))));
+}
+
+async function viewOverview(route, seq) {
+  const state = await api("GET", "/api/state");
+  if (seq !== renderSeq) return;
+  const msg = msgBox();
+  const banners = el("div", {}, (state.app.banners || []).map((b) => el("div", { class: "banner", text: b })));
+  const list = el("div", {}, overviewList(state, msg));
+  const addBtn = button("+ Thêm page", () => { location.hash = ROUTES.addPage; }, "primary");
+  addBtn.hidden = !(state.pages || []).length;
+  app.replaceChildren(el("div", {},
+    el("div", { class: "page-head" },
+      el("div", {}, el("h1", { text: "Tổng quan" }), el("p", { class: "muted", text: `🏠 Trạm: ${state.app.station}` })),
+      addBtn),
+    banners, msg, list));
+  // Hỏi lại mỗi 3 giây: chỉ thay danh sách, giữ nguyên thông báo (lỗi bật/tắt không bị xoá mất).
+  every(3000, async () => {
+    if (document.hidden || stopped || seq !== renderSeq) return;
+    if (list.contains(document.activeElement) && document.activeElement.closest(".switch")) return;
+    try {
+      const fresh = await api("GET", "/api/state");
+      if (seq !== renderSeq) return;
+      list.replaceChildren(overviewList(fresh, msg));
+      addBtn.hidden = !(fresh.pages || []).length;
+    } catch (e) {
+      /* lỗi tạm: lần hỏi sau sẽ thử lại; 401/409 đã được api() xử lý */
+    }
+  });
 }
 
 async function quitApp() {
@@ -377,38 +675,14 @@ async function quitApp() {
   showGone("Đã thoát app", "App không còn nhắc tin. Muốn chạy lại: bấm đúp file NhacTinFanpage.exe.");
 }
 
-async function viewOverview(route, seq) {
-  const state = await api("GET", "/api/state");
-  if (seq !== renderSeq) return;
-  app.replaceChildren(overviewNode(state));
-  every(3000, async () => {
-    if (document.hidden || stopped || seq !== renderSeq) return;
-    try {
-      const fresh = await api("GET", "/api/state");
-      if (seq === renderSeq && !app.contains(document.activeElement && document.activeElement.closest(".switch"))) {
-        app.replaceChildren(overviewNode(fresh));
-      }
-    } catch (e) {
-      /* lỗi tạm: lần hỏi sau sẽ thử lại; 401/409 đã được api() xử lý */
-    }
-  });
-}
-
 // ------------------------------------------------------------------ #/them-page
 
-function recipientChecks(recipients, chosen) {
-  const boxes = recipients.map((r) => ({ id: r.id, ...checkbox(recipientName(r), chosen.includes(r.id)) }));
-  const node = boxes.length
-    ? el("div", { class: "checks" }, boxes.map((b) => b.node))
-    : el("p", { class: "muted", text: "Chưa có nơi nhận Zalo. Thêm ở mục Nơi nhận (thêm sau cũng được)." });
-  return { node, ids: () => boxes.filter((b) => b.input.checked).map((b) => b.id) };
-}
-
 async function viewAddPage(route, seq) {
-  const recipients = await api("GET", "/api/recipients");
+  const [recipients, settings] = await Promise.all([api("GET", "/api/recipients"), api("GET", "/api/settings")]);
   if (seq !== renderSeq) return;
+  const bot = botOf(settings);
   const token = el("textarea", { class: "token", placeholder: "Dán token của page vào đây", spellcheck: false,
-    autocomplete: "off" });
+    autocomplete: "off", attrs: { "aria-label": "Token của page" } });
   const msg = msgBox();
   const result = el("div");
   const checkBtn = button("Kiểm tra", () => act(checkBtn, msg, async () => {
@@ -423,29 +697,36 @@ async function viewAddPage(route, seq) {
       result.append(el("div", { class: "card" }, r.problems.map((p) => el("p", { class: "msg error", text: p }))));
       return;
     }
-    const lines = el("ul", {},
+    const lines = el("ul", { class: "check-lines" },
       el("li", { text: r.can_read_inbox ? "✔ Đọc được hộp thư" : "✖ Chưa đọc được hộp thư" }),
       el("li", { text: r.can_read_insights ? "✔ Xem được số khách mới của Facebook"
         : "ℹ Facebook chưa cho xem số khách mới – app sẽ tự đếm." }));
     const card = el("div", { class: "card" },
-      el("h2", { text: r.name }), el("p", { class: "muted", text: `Page ID: ${r.fb_page_id}` }), lines,
+      el("h2", { text: `✔ ${r.name}` }), lines,
+      el("p", { class: "small muted", text: `Page ID: ${r.fb_page_id}` }),
       r.problems.map((p) => el("p", { class: "msg error", text: p })));
     result.append(card);
     if (r.problems.includes(EXISTS_PAGE)) return;
-    const picks = recipientChecks(recipients, []);
+    const picks = recipientPicker(recipients, [], bot, null);
     const addMsg = msgBox();
-    const addBtn = button("Thêm", () => act(addBtn, addMsg, async () => {
+    const addBtn = button("Thêm page này", () => act(addBtn, addMsg, async () => {
       const page = await api("POST", "/api/pages", { token: t, recipient_ids: picks.ids() });
       location.hash = `${ROUTES.page}${page.id}`;
     }), "primary");
-    card.append(field("Gửi nhắc tới", picks.node), addBtn, addMsg);
+    checkBtn.classList.remove("primary");
+    result.append(el("div", { class: "card" }, el("h2", { text: "3. Chọn nơi nhận" }), picks.node,
+      el("div", { class: "row" }, addBtn), addMsg));
+    addBtn.scrollIntoView({ block: "nearest" });
   }
 
   app.replaceChildren(el("div", {},
-    el("p", {}, el("a", { href: ROUTES.overview, text: "← Tổng quan" })),
+    el("p", {}, link("← Tổng quan", ROUTES.overview)),
     el("h1", { text: "Thêm page" }),
+    el("p", { class: "muted", text: "1. Dán token → 2. Kiểm tra → 3. Chọn nơi nhận → Thêm page này" }),
     el("div", { class: "card" },
-      field("Token của page", token, "Token chỉ lưu trên máy này. Không gửi cho ai."),
+      el("h2", { text: "1. Dán token của page" }),
+      token,
+      el("p", { class: "hint", text: "Token chỉ lưu trên máy này. Không gửi cho ai." }),
       el("div", { class: "row" }, checkBtn,
         el("a", { href: HELP_URL, target: "_blank", rel: "noopener", text: "Cách lấy token" })),
       msg),
@@ -453,63 +734,375 @@ async function viewAddPage(route, seq) {
   token.focus();
 }
 
-// ------------------------------------------------------------------ #/page/{id}
+// ------------------------------------------------------------------ #/page/{id}[/khach-moi|/chu-de|/cai-dat]
 
 async function viewPage(route, seq) {
-  const [page, recipients, settings] = await Promise.all([
-    api("GET", `/api/pages/${route.id}`), api("GET", "/api/recipients"), api("GET", "/api/settings")]);
+  const [page, recipients, settings, state] = await Promise.all([
+    api("GET", `/api/pages/${route.id}`), api("GET", "/api/recipients"), api("GET", "/api/settings"),
+    api("GET", "/api/state")]);
   if (seq !== renderSeq) return;
-  const ctx = { page, recipients, settings, seq };
+  const ctx = { page, recipients, settings, bot: botOf(settings), seq, live: findLive(state, page.id),
+    liveHook: null, dirty: null };
   const headMsg = msgBox();
-  const tabBody = el("div");
-  const tabs = { settings: "Cài đặt", stats: "Khách mới", topics: "Khách hay hỏi gì" };
+  const tabBody = el("div", { attrs: { role: "tabpanel" } });
   const tabButtons = {};
-  const showTab = async (name) => {
-    pageTab = name;
-    Object.entries(tabButtons).forEach(([k, b]) => b.classList.toggle("active", k === name));
+  const tabBar = el("div", { class: "tabs", attrs: { role: "tablist", "aria-label": "Mục của page" } },
+    Object.entries(PAGE_TAB_LABEL).map(([k, label]) => {
+      tabButtons[k] = el("button", { type: "button", text: label, attrs: { role: "tab", "aria-selected": "false" },
+        events: { click: () => { location.hash = pageHash(page.id, k); } } });
+      return tabButtons[k];
+    }));
+
+  // --- đầu trang: tên, trạng thái sống, công tắc theo dõi, Kiểm tra ngay
+  const pill = el("span");
+  const statusText = el("span", { class: "status-text inline" });
+  const sw = el("span", { class: "head-switch" });
+  const paintHead = () => {
+    const live = ctx.live || { status: page.enabled ? "ok" : "off", enabled: page.enabled };
+    pill.replaceChildren(statusPill(live.status, "status-pill"));
+    statusText.textContent = live.status_text || "";
+    const input = sw.querySelector("input");
+    if (!input) sw.append(el("span", { class: "small", text: "Theo dõi" }),
+      // Bật/tắt làm tăng version của page → lấy lại page để lần Lưu ở Cài đặt page không bị báo "đã thay đổi".
+      pageSwitch({ id: page.id, name: page.name, enabled: live.enabled }, headMsg, async () => {
+        try {
+          ctx.page = await api("GET", `/api/pages/${page.id}`);
+        } catch (e) {
+          /* lần Lưu sau sẽ báo nếu thật sự lệch */
+        }
+      }));
+    else if (document.activeElement !== input && !input.disabled) input.checked = !!live.enabled;
+  };
+  const checkBtn = button("Kiểm tra ngay", () => act(checkBtn, headMsg, async () => {
+    await api("POST", `/api/pages/${page.id}/check-now`);
+    say(headMsg, "Đã yêu cầu kiểm tra. Số mới hiện sau ít giây.", "ok");
+  }));
+  paintHead();
+
+  async function showTab(name) {
+    if (ctx.dirty && ctx.dirty() && !confirm("Có thay đổi chưa lưu ở Cài đặt page. Bỏ qua thay đổi?")) {
+      history.replaceState(null, "", pageHash(page.id, pageView.tab));
+      return;
+    }
+    pageView.tab = name;
+    ctx.liveHook = null;
+    ctx.dirty = null;
+    Object.entries(tabButtons).forEach(([k, b]) => {
+      b.classList.toggle("active", k === name);
+      b.setAttribute("aria-selected", String(k === name));
+    });
+    // Màn hình hẹp: thanh thẻ cuộn ngang → kéo thẻ đang chọn vào tầm nhìn.
+    tabBar.scrollLeft = Math.max(0, tabButtons[name].offsetLeft - tabBar.offsetLeft - 16);
     tabBody.replaceChildren(el("p", { class: "muted", text: "Đang tải…" }));
     try {
       await TABS[name](ctx, tabBody);
     } catch (e) {
       if (e.status !== 401) tabBody.replaceChildren(el("p", { class: "msg error", text: e.message }));
     }
-  };
-  const tabBar = el("div", { class: "tabs" }, Object.entries(tabs).map(([k, label]) => {
-    tabButtons[k] = button(label, () => showTab(k));
-    return tabButtons[k];
-  }));
-  const checkBtn = button("Đếm tin ngay", () => act(checkBtn, headMsg, async () => {
-    await api("POST", `/api/pages/${page.id}/check-now`);
-    say(headMsg, "Đã yêu cầu đếm tin. Kết quả hiện ở Tổng quan sau ít giây.", "ok");
-  }));
+  }
+  pageView = { id: page.id, seq, tab: route.tab, showTab };
+
   app.replaceChildren(el("div", {},
-    el("p", {}, el("a", { href: ROUTES.overview, text: "← Tổng quan" })),
-    el("div", { class: "page-head" },
-      el("div", {}, el("h1", { text: page.name }), el("p", { class: "muted", text: `Page ID: ${page.fb_page_id}` })),
-      checkBtn),
-    headMsg, tabBar, tabBody));
-  await showTab(TABS[pageTab] ? pageTab : "settings");
+    el("p", {}, link("← Tổng quan", ROUTES.overview)),
+    el("div", { class: "card page-header" },
+      el("div", { class: "card-head" }, el("h1", { text: page.name }), sw),
+      el("div", { class: "row" }, pill, statusText, el("span", { class: "spacer" }), checkBtn),
+      headMsg),
+    tabBar, tabBody));
+
+  // Hỏi trạng thái mỗi 3 giây: chỉ sửa đầu trang và thẻ "Khách đang chờ" tại chỗ, không dựng lại cả trang.
+  every(3000, async () => {
+    if (document.hidden || stopped || seq !== renderSeq) return;
+    try {
+      const fresh = findLive(await api("GET", "/api/state"), page.id);
+      if (seq !== renderSeq || !fresh) return;
+      ctx.live = fresh;
+      paintHead();
+      if (ctx.liveHook) ctx.liveHook(fresh);
+    } catch (e) {
+      /* thử lại lần sau */
+    }
+  });
+  await showTab(route.tab);
 }
+
+function findLive(state, id) {
+  return ((state && state.pages) || []).find((p) => p.id === id) || null;
+}
+
+function pageHash(id, tab) {
+  const suffix = Object.keys(PAGE_TABS).find((k) => PAGE_TABS[k] === tab) || "";
+  return `${ROUTES.page}${id}${suffix ? "/" + suffix : ""}`;
+}
+
+// --- thẻ "Tổng quan" của page
+
+async function tabOverview(ctx, box) {
+  const p = ctx.page;
+  const grid = el("div", { class: "ov-grid" });
+  box.replaceChildren(grid);
+
+  // Khách đang chờ (cập nhật tại chỗ theo vòng hỏi 3 giây)
+  const khach = el("span", { class: "value" });
+  const luot = el("span", { class: "value" });
+  const when = el("p", { class: "small muted" });
+  const offNote = note("Đang tắt – bật “Theo dõi” ở trên để app kiểm tra tin.");
+  const paintWaiting = (live) => {
+    const v = (x) => (x === null || x === undefined ? "–" : String(x));
+    khach.textContent = v(live && live.khach);
+    luot.textContent = v(live && live.luot);
+    const parts = [];
+    if (live && live.checked_at) parts.push(`Kiểm tra lúc ${hhmm(live.checked_at)}`);
+    if (live && live.enabled && live.next_run) parts.push(`lần tới ${hhmm(live.next_run)}`);
+    when.textContent = parts.join(" · ");
+    offNote.hidden = !!(live && live.enabled);
+  };
+  paintWaiting(ctx.live);
+  ctx.liveHook = paintWaiting;
+  grid.append(el("section", { class: "card" }, cardHead("Khách đang chờ"),
+    el("div", { class: "kpis" },
+      el("div", { class: "kpi" }, khach, el("span", { class: "name", text: "khách chờ trả lời" })),
+      el("div", { class: "kpi" }, luot, el("span", { class: "name", text: "lượt nhắn chưa đọc" }))),
+    when, offNote));
+
+  const statsCard = el("section", { class: "card" }, cardHead("Khách mới"), el("p", { class: "muted", text: "Đang tải…" }));
+  const topicsCard = el("section", { class: "card" }, cardHead("Khách hay hỏi gì"), el("p", { class: "muted", text: "Đang tải…" }));
+  grid.append(statsCard, topicsCard, sendToCard(ctx));
+
+  const [stats, topics] = await Promise.all([
+    api("GET", `/api/pages/${p.id}/stats`).catch((e) => e),
+    p.topics_enabled ? api("GET", `/api/pages/${p.id}/topics?kind=week`).catch((e) => e) : null]);
+  if (ctx.seq !== renderSeq) return;
+  fillStatsCard(statsCard, stats, p);
+  fillTopicsCard(topicsCard, topics, ctx, box);
+}
+
+function fillStatsCard(card, s, p) {
+  if (s instanceof Error) {
+    card.replaceChildren(cardHead("Khách mới"), el("p", { class: "msg error", text: s.message }));
+    return;
+  }
+  const chartBox = el("div", { class: "chart-box" });
+  card.replaceChildren(cardHead("Khách mới"),
+    el("div", { class: "kpis" },
+      el("div", { class: "kpi" }, el("span", { class: "value", text: num(s.this_week) }), el("span", { class: "name", text: "tuần này" })),
+      el("div", { class: "kpi" }, el("span", { class: "value", text: num(s.this_month) }), el("span", { class: "name", text: "tháng này" }))),
+    chartBox,
+    el("p", { class: "small muted", text: `TB 4 tuần: ${num(s.avg_4w)} · ${SOURCE_LABEL[s.source] || ""}` }),
+    el("p", { class: "small" }, link("Xem chi tiết →", pageHash(p.id, "stats"))));
+  const weeks = (s.weeks || []).slice(-8).map((x) => ({ label: dayLabel(x.start), value: x.value }));
+  if (weeks.length) chartBox.append(barChart(weeks, { compact: true, width: chartBox.clientWidth, title: "Khách mới 8 tuần" }));
+}
+
+/** Kỳ nên hiện ở thẻ tóm tắt: tuần mới nhất, hoặc tuần trước nếu tuần này chưa có tin nào. */
+function latestPeriod(periods) {
+  const list = periods || [];
+  const last = list[list.length - 1];
+  const prev = list[list.length - 2];
+  if (last && !last.total && prev && prev.total) return prev;
+  return last || null;
+}
+
+function fillTopicsCard(card, data, ctx, box) {
+  const p = ctx.page;
+  const more = el("p", { class: "small" }, link("Xem chi tiết →", pageHash(p.id, "topics")));
+  if (!p.topics_enabled) {
+    const msg = msgBox();
+    const onBtn = button("Bật đếm chủ đề", () => act(onBtn, msg, async () => {
+      ctx.page = await api("PUT", `/api/pages/${p.id}`, { version: ctx.page.version, topics_enabled: true });
+      await tabOverview(ctx, box);
+    }), "primary");
+    card.replaceChildren(cardHead("Khách hay hỏi gì"),
+      emptyState({ icon: "💬", title: "Chưa bật đếm chủ đề",
+        text: "Bật lên, mỗi ngày app đếm khách hỏi theo nhóm (đặt bàn, giá…).", action: onBtn }), msg);
+    return;
+  }
+  if (data instanceof Error) {
+    card.replaceChildren(cardHead("Khách hay hỏi gì"), el("p", { class: "msg error", text: data.message }));
+    return;
+  }
+  const period = latestPeriod(data && data.periods);
+  if (!period || !period.total) {
+    card.replaceChildren(cardHead("Khách hay hỏi gì"),
+      emptyState({ icon: "🕓", title: "Chưa có số liệu tuần này", text: "App đọc tin các ngày đã qua, mỗi ngày 1 lần." }), more);
+    return;
+  }
+  const label = period.start === currentMonday() ? "Tuần này (đến hôm qua)" : periodLabel("week", period.start);
+  const topics = (period.topics || []).slice().sort((a, b) => b.count - a.count).slice(0, 5);
+  card.replaceChildren(cardHead(`Khách hay hỏi gì · ${label}`),
+    topics.length ? rankList(topics) : el("p", { class: "muted", text: "Chưa câu nào khớp nhóm." }),
+    el("p", { class: "small muted", text: `${num(period.total)} khách nhắn · ${num(period.khac)} chưa rõ nhóm` }), more);
+}
+
+function sendToCard(ctx) {
+  const p = ctx.page;
+  const mine = ctx.recipients.filter((r) => (p.recipient_ids || []).includes(r.id));
+  const how = `Nhắc mỗi ${p.interval_min} phút · ${p.work_hours_only ? `Giờ làm ${p.work_start}–${p.work_end}` : "Nhắc cả ngày"}`;
+  const edit = el("p", { class: "small" }, link("Sửa cài đặt →", pageHash(p.id, "settings")));
+  if (!mine.length) {
+    return el("section", { class: "card" }, cardHead("Gửi nhắc tới"),
+      emptyState({ icon: "⚠", warn: true, title: "Chưa có nơi nhận", text: "Page sẽ không nhắc được.",
+        action: el("a", { class: "button primary", href: pageHash(p.id, "settings"), text: "Chọn nơi nhận" }) }));
+  }
+  return el("section", { class: "card" }, cardHead("Gửi nhắc tới"),
+    botLine(ctx.bot, "gửi tới:"),
+    el("ul", { class: "chips" }, mine.map((r) => el("li", { class: "chip", text: `${recipientIcon(r)} ${recipientName(r)}` }))),
+    el("p", { class: "small muted", text: how }), edit);
+}
+
+// --- thẻ "Khách mới"
+
+async function tabStats(ctx, box) {
+  const s = await api("GET", `/api/pages/${ctx.page.id}/stats`);
+  const chartBox = el("div", { class: "chart-box" });
+  let kind = "weeks";
+  function showChart() {
+    const items = (s[kind] || []).map((x) => ({
+      label: kind === "weeks" ? dayLabel(x.start) : monthLabel(x.start), value: x.value }));
+    const width = chartBox.clientWidth;
+    chartBox.replaceChildren(items.length
+      ? barChart(items, { width, dense: width > 0 && width < 480, title: kind === "weeks" ? "Khách mới 12 tuần" : "Khách mới 6 tháng" })
+      : emptyState({ icon: "📊", title: "Chưa có số liệu", text: "Số khách mới hiện sau khi app chạy được ít ngày." }));
+  }
+  const kpi = (name, value) => el("div", { class: "kpi" },
+    el("span", { class: "value", text: num(value) }), el("span", { class: "name", text: name }));
+  box.replaceChildren(el("section", { class: "card" },
+    cardHead("Khách mới"),
+    el("div", { class: "kpis four" },
+      kpi("Tuần này", s.this_week), kpi("Tháng này", s.this_month),
+      kpi("TB 4 tuần gần nhất", s.avg_4w), kpi("TB 3 tháng gần nhất", s.avg_3m)),
+    toolbar([segmented([["weeks", "12 tuần"], ["months", "6 tháng"]], kind, (k) => { kind = k; showChart(); }, "Khoảng thời gian")], []),
+    chartBox,
+    el("p", { class: "small muted", text: SOURCE_LABEL[s.source] || "" })));
+  showChart();
+}
+
+// --- thẻ "Khách hay hỏi gì"
+
+async function tabTopics(ctx, box) {
+  const p = ctx.page;
+  const msg = msgBox();
+  const setEnabled = async (on, btn) => act(btn, msg, async () => {
+    ctx.page = await api("PUT", `/api/pages/${p.id}`, { version: ctx.page.version, topics_enabled: on });
+    await tabTopics(ctx, box);
+  });
+  const sw = toggleSwitch(p.topics_enabled, async (on, input) => {
+    input.disabled = true;
+    const ok = await setEnabled(on, null);
+    if (ok === undefined && ctx.page.topics_enabled !== on) {
+      input.checked = !on;
+      input.disabled = false;
+    }
+  }, "Bật/tắt đếm chủ đề");
+  const head = cardHead("Khách hay hỏi gì",
+    el("span", { class: "small muted", text: p.topics_enabled ? "Đang bật" : "Đang tắt" }), sw);
+  if (!p.topics_enabled) {
+    const onBtn = button("Bật đếm chủ đề", () => setEnabled(true, onBtn), "primary");
+    box.replaceChildren(el("section", { class: "card" }, head, msg,
+      emptyState({ icon: "💬", title: "Chưa bật đếm chủ đề",
+        text: "Bật lên, mỗi ngày app đọc tin khách của hôm trước và đếm theo nhóm (đặt bàn, giá…). Không lưu câu chữ của khách.",
+        action: onBtn })));
+    return;
+  }
+  let kind = "week";
+  const runBtn = button("Đọc tin ngay", () => act(runBtn, msg, async () => {
+    await api("POST", `/api/pages/${p.id}/topics/run`);
+    say(msg, "Đang đọc tin đến hết hôm qua, số liệu tự cập nhật sau vài giây. Tin nhắn hôm nay được đếm sau 0 giờ đêm nay.", "ok");
+    setTimeout(() => load(kind), 5000);
+  }));
+  const select = el("select", { attrs: { "aria-label": "Chọn kỳ" } });
+  const noteBox = el("div");
+  const content = el("div");
+  let periods = [];
+
+  function showPeriod() {
+    const x = periods[Number(select.value)] || periods[0];
+    const topics = (x.topics || []).slice().sort((a, b) => b.count - a.count);
+    const what = kind === "week" ? "Tuần này" : "Tháng này";
+    if (!x.total) {
+      content.replaceChildren(emptyState({ icon: "🕓", title: `${x === periods[0] ? what : "Kỳ này"} chưa có tin khách` }));
+      return;
+    }
+    const summary = el("p", { class: "summary",
+      text: `${num(x.total)} khách nhắn · ${num(x.total - x.khac)} hỏi theo nhóm · ${num(x.khac)} chưa rõ nhóm` });
+    if (!topics.length) {
+      content.replaceChildren(summary, emptyState({ icon: "🔎", title: "Chưa câu nào khớp nhóm",
+        text: `Có ${num(x.total)} khách nhắn nhưng chưa khớp từ khoá.`,
+        action: el("a", { class: "button", href: ROUTES.keywords, text: "Thêm từ khoá" }) }));
+      return;
+    }
+    content.replaceChildren(summary, rankList(topics),
+      el("p", { class: "small muted" }, "Thiếu nhóm? Sửa từ khoá ở mục ", link("Từ khoá →", ROUTES.keywords)));
+  }
+  select.addEventListener("change", showPeriod);
+
+  async function load(k) {
+    kind = k;
+    content.replaceChildren(el("p", { class: "muted", text: "Đang tải…" }));
+    let data;
+    try {
+      data = await api("GET", `/api/pages/${p.id}/topics?kind=${kind}`);
+    } catch (e) {
+      if (e.status !== 401) content.replaceChildren(el("p", { class: "msg error", text: e.message }));
+      return;
+    }
+    noteBox.replaceChildren(data.note ? note(`ℹ ${data.note}`) : "");
+    periods = (data.periods || []).slice().sort((a, b) => String(b.start).localeCompare(String(a.start)));
+    select.replaceChildren(...periods.map((x, i) => el("option", { value: String(i), text: periodLabel(kind, x.start) })));
+    select.hidden = !periods.length;
+    if (!periods.length || periods.every((x) => !x.total)) {
+      content.replaceChildren(emptyState({ icon: "🕓", title: "Chưa có số liệu",
+        text: "App đếm tin của các ngày đã qua (đến hết hôm qua), mỗi ngày 1 lần. Tin nhắn hôm nay được đếm sau 0 giờ đêm nay.", action: button("Đọc tin ngay", () => runBtn.click()) }));
+      return;
+    }
+    showPeriod();
+  }
+
+  box.replaceChildren(el("section", { class: "card" }, head,
+    toolbar([segmented([["week", "Theo tuần"], ["month", "Theo tháng"]], kind, load, "Theo tuần hoặc tháng"), select], [runBtn]),
+    el("p", { class: "small muted", text: "Số liệu tính đến hết hôm qua. Tin nhắn hôm nay được đếm sau 0 giờ đêm nay." }),
+    msg, noteBox, content));
+  await load(kind);
+}
+
+// --- thẻ "Cài đặt page"
 
 async function tabSettings(ctx, box) {
   const p = ctx.page;
+  const s = ctx.settings;
   const msg = msgBox();
-  const picks = recipientChecks(ctx.recipients, p.recipient_ids || []);
-  const interval = el("input", { type: "number", min: 1, max: 120, value: p.interval_min });
-  const gop = el("input", { type: "number", min: 1, max: 240, value: p.gop_phut });
+  const picks = recipientPicker(ctx.recipients, p.recipient_ids || [], ctx.bot, p.id);
+  const interval = el("input", { type: "number", min: 1, max: 120, value: p.interval_min, attrs: { "aria-label": "Nhắc lại mỗi (phút)" } });
+  const gop = el("input", { type: "number", min: 1, max: 240, value: p.gop_phut, attrs: { "aria-label": "Gộp tin nhắn liền nhau (phút)" } });
   const workOnly = checkbox("Chỉ nhắc trong giờ làm", p.work_hours_only);
-  const start = el("input", { type: "time", value: p.work_start });
-  const end = el("input", { type: "time", value: p.work_end });
+  const start = el("input", { type: "time", value: p.work_start, attrs: { "aria-label": "Giờ bắt đầu" } });
+  const end = el("input", { type: "time", value: p.work_end, attrs: { "aria-label": "Giờ kết thúc" } });
+  const hours = el("div", { class: "row indent" }, "Từ", start, "đến", end);
+  const syncHours = () => { hours.hidden = !workOnly.input.checked; };
+  workOnly.input.addEventListener("change", syncHours);
+  syncHours();
   const cleared = checkbox("Báo khi đã đọc hết tin", p.notify_when_cleared);
+
+  // Mẫu tin: chọn mẫu chung / mẫu riêng, luôn thấy tin thật
   const shared = el("input", { type: "radio", name: "tpl_mode", value: "shared", checked: p.tpl_mode !== "custom" });
   const custom = el("input", { type: "radio", name: "tpl_mode", value: "custom", checked: p.tpl_mode === "custom" });
-  const remind = templateEditor("Tin nhắc", "tpl_remind", p.tpl_remind);
-  const clearedTpl = templateEditor("Tin đã đọc hết", "tpl_cleared", p.tpl_cleared);
-  const customBox = el("div", {}, remind.node, clearedTpl.node, varsList(ctx.settings.vars));
-  const syncMode = () => { customBox.hidden = !custom.checked; };
+  const common = { pageId: p.id, defaults: s.defaults, vars: s.vars, botName: botLabel(ctx.bot), allowShared: true,
+    mode: p.tpl_mode === "custom" ? "custom" : "shared" };
+  const remind = templateBlock({ ...common, title: "Tin nhắc (khi còn tin chưa đọc)", key: "tpl_remind",
+    customValue: p.tpl_remind, sharedValue: s.tpl_remind });
+  const clearedTpl = templateBlock({ ...common, title: "Tin đã đọc hết", key: "tpl_cleared", varsOpen: false,
+    customValue: p.tpl_cleared, sharedValue: s.tpl_cleared });
+  const clearedNote = note("Tin này chỉ gửi khi bật “Báo khi đã đọc hết tin”.");
+  const syncCleared = () => { clearedNote.hidden = cleared.input.checked; };
+  cleared.input.addEventListener("change", syncCleared);
+  syncCleared();
+  const syncMode = () => {
+    const m = custom.checked ? "custom" : "shared";
+    remind.setMode(m);
+    clearedTpl.setMode(m);
+  };
   shared.addEventListener("change", syncMode);
   custom.addEventListener("change", syncMode);
-  syncMode();
 
   const saveBtn = button("Lưu", () => act(saveBtn, msg, async () => {
     ctx.page = await api("PUT", `/api/pages/${p.id}`, {
@@ -525,11 +1118,30 @@ async function tabSettings(ctx, box) {
       tpl_remind: remind.get(),
       tpl_cleared: clearedTpl.get(),
     });
+    bar.markClean();
     say(msg, "Đã lưu.", "ok");
   }), "primary");
+  const bar = saveBar(saveBtn, msg);
+  ctx.dirty = bar.isDirty;
+
+  const form = el("div", { class: "form" },
+    el("section", { class: "card" }, cardHead("Gửi nhắc tới"), picks.node),
+    el("section", { class: "card" }, cardHead("Nhắc thế nào"),
+      field("Nhắc lại mỗi", el("span", {}, interval, " phút"), "Còn tin chưa đọc thì nhắc lại sau mỗi khoảng này (1–120 phút)."),
+      field("Gộp tin nhắn liền nhau", el("span", {}, gop, " phút"),
+        "Tin của 1 khách cách nhau dưới khoảng này tính là 1 lượt nhắn."),
+      field("Giờ làm", el("div", {}, workOnly.node, hours)),
+      field("Khi hết tin chưa đọc", cleared.node)),
+    el("section", { class: "card" }, cardHead("Mẫu tin"),
+      el("div", { class: "checks", attrs: { role: "radiogroup", "aria-label": "Mẫu tin" } },
+        el("label", { class: "check" }, shared, " Dùng mẫu chung"),
+        el("label", { class: "check" }, custom, " Mẫu riêng cho page này")),
+      remind.node, clearedNote, clearedTpl.node),
+    bar.node);
+  watchDirty(form, bar);
 
   const tokenInput = el("textarea", { class: "token", placeholder: "Dán token mới của page này", spellcheck: false,
-    autocomplete: "off" });
+    autocomplete: "off", attrs: { "aria-label": "Token mới" } });
   const tokenMsg = msgBox();
   const tokenHint = el("p", { class: "muted", text: `Token hiện tại: ${p.token.set ? p.token.hint : "chưa có"}` });
   const tokenBtn = button("Đổi token", () => act(tokenBtn, tokenMsg, async () => {
@@ -549,186 +1161,95 @@ async function tabSettings(ctx, box) {
     });
   }, "danger");
 
-  box.replaceChildren(
-    el("div", { class: "card" },
-      field("Gửi nhắc tới", picks.node, "Chọn nơi nhận Zalo cho page này."),
-      field("Nhắc lại mỗi", el("span", {}, interval, " phút"), "Còn tin chưa đọc thì nhắc lại sau mỗi khoảng này (1–120 phút)."),
-      field("Gộp tin", el("span", {}, gop, " phút"), "Tin của 1 khách cách nhau dưới khoảng này tính là 1 lượt nhắn."),
-      field("Giờ làm", el("div", {}, workOnly.node, el("div", { class: "row" }, "Từ", start, "đến", end))),
-      field("Khi hết tin chưa đọc", cleared.node),
-      field("Mẫu tin", el("div", { class: "checks" },
-        el("label", {}, shared, " Dùng mẫu chung (sửa ở Cài đặt)"),
-        el("label", {}, custom, " Mẫu riêng cho page này"))),
-      customBox,
-      el("div", { class: "row" }, saveBtn), msg),
-    el("div", { class: "card" }, el("h3", { text: "Đổi token" }), tokenHint, tokenInput,
+  box.replaceChildren(form,
+    el("section", { class: "card" }, cardHead("Token"), tokenHint, tokenInput,
+      el("p", { class: "small muted", text: `Page ID: ${p.fb_page_id}` }),
       el("div", { class: "row" }, tokenBtn), tokenMsg),
-    el("div", { class: "card" }, el("h3", { text: "Xoá page" }),
+    el("section", { class: "card danger-zone" }, cardHead("Xoá page"),
       el("p", { class: "muted", text: "App ngừng theo dõi page này. Nơi nhận Zalo vẫn giữ lại." }), delBtn, delMsg));
 }
 
-async function tabStats(ctx, box) {
-  const s = await api("GET", `/api/pages/${ctx.page.id}/stats`);
-  const chartBox = el("div");
-  const weeksBtn = button("12 tuần", () => showChart("weeks"));
-  const monthsBtn = button("6 tháng", () => showChart("months"));
-  function showChart(kind) {
-    weeksBtn.classList.toggle("primary", kind === "weeks");
-    monthsBtn.classList.toggle("primary", kind === "months");
-    const items = (s[kind] || []).map((x) => ({
-      label: kind === "weeks" ? dayLabel(x.start) : monthLabel(x.start), value: x.value }));
-    chartBox.replaceChildren(items.length ? barChart(items) : el("p", { class: "muted", text: "Chưa có số liệu." }));
-  }
-  const card = (name, value) => el("div", { class: "number" },
-    el("div", { class: "value", text: num(value) }), el("div", { class: "name", text: name }));
-  box.replaceChildren(el("div", { class: "card" },
-    el("div", { class: "numbers" },
-      card("Tuần này", s.this_week), card("Tháng này", s.this_month),
-      card("TB 4 tuần gần nhất", s.avg_4w), card("TB 3 tháng gần nhất", s.avg_3m)),
-    el("p", { class: "small muted", text: SOURCE_LABEL[s.source] || "" }),
-    el("div", { class: "row" }, weeksBtn, monthsBtn), chartBox));
-  showChart("weeks");
-}
-
-async function tabTopics(ctx, box) {
-  const p = ctx.page;
-  const msg = msgBox();
-  const sw = toggleSwitch(p.topics_enabled, async (on, input) => {
-    input.disabled = true;
-    try {
-      ctx.page = await api("PUT", `/api/pages/${p.id}`, { version: ctx.page.version, topics_enabled: on });
-      await tabTopics(ctx, box);
-    } catch (e) {
-      input.checked = !on;
-      input.disabled = false;
-      if (e.status !== 401) say(msg, e.message, "error");
-    }
-  }, "Bật/tắt Khách hay hỏi gì");
-  const head = el("div", { class: "row" }, sw, el("strong", { text: "Khách hay hỏi gì" }));
-  if (!p.topics_enabled) {
-    box.replaceChildren(el("div", { class: "card" }, head, msg,
-      el("p", { class: "muted", text: "Đang tắt. Bật để app đọc tin khách mỗi ngày một lần và đếm số khách hỏi theo nhóm (đặt bàn, giá, giao hàng…). App không lưu câu nào của khách, chỉ lưu con số." })));
-    return;
-  }
-  let kind = "week";
-  const runBtn = button("Đọc tin ngay", () => act(runBtn, msg, async () => {
-    await api("POST", `/api/pages/${p.id}/topics/run`);
-    say(msg, "Đã xếp lịch đọc tin. Xem lại sau ít phút.", "ok");
-  }));
-  const weekBtn = button("Theo tuần", () => load("week"));
-  const monthBtn = button("Theo tháng", () => load("month"));
-  const content = el("div");
-  async function load(k) {
-    kind = k;
-    weekBtn.classList.toggle("primary", kind === "week");
-    monthBtn.classList.toggle("primary", kind === "month");
-    content.replaceChildren(el("p", { class: "muted", text: "Đang tải…" }));
-    try {
-      showTopics(await api("GET", `/api/pages/${p.id}/topics?kind=${kind}`));
-    } catch (e) {
-      if (e.status !== 401) content.replaceChildren(el("p", { class: "msg error", text: e.message }));
-    }
-  }
-  function showTopics(data) {
-    const note = data.note ? el("div", { class: "banner", text: data.note }) : null;
-    const periods = (data.periods || []).slice().sort((a, b) => String(b.start).localeCompare(String(a.start)));
-    if (!periods.length) {
-      content.replaceChildren(note || "", el("p", { class: "muted",
-        text: "Chưa có số liệu. App đọc tin khách của các ngày đã qua mỗi ngày một lần. Bấm “Đọc tin ngay” để thử." }));
-      return;
-    }
-    const select = el("select", {}, periods.map((x, i) => el("option", { value: String(i),
-      text: kind === "week" ? `Tuần từ ${dayLabel(x.start)}` : `Tháng ${monthLabel(x.start)}` })));
-    const periodBox = el("div");
-    const showPeriod = () => {
-      const x = periods[Number(select.value)] || periods[0];
-      const topics = (x.topics || []).slice().sort((a, b) => b.count - a.count);
-      periodBox.replaceChildren(
-        el("p", { text: `Tổng: ${num(x.total)} khách nhắn · Không rõ nhóm: ${num(x.khac)} khách` }),
-        topics.length ? hbarChart(topics.map((t) => ({ label: t.topic, value: t.count })))
-          : el("p", { class: "muted", text: "Chưa có câu hỏi nào khớp nhóm." }));
-    };
-    select.addEventListener("change", showPeriod);
-    content.replaceChildren(note || "", el("div", { class: "row" }, select), periodBox);
-    showPeriod();
-  }
-  box.replaceChildren(el("div", { class: "card" }, head,
-    el("div", { class: "row" }, weekBtn, monthBtn, el("span", { class: "spacer" }), runBtn), msg, content,
-    el("p", { class: "small muted" }, "Sửa nhóm từ khoá ở mục ", el("a", { href: ROUTES.keywords, text: "Từ khoá" }), ".")));
-  await load(kind);
-}
-
-const TABS = { settings: tabSettings, stats: tabStats, topics: tabTopics };
+const TABS = { overview: tabOverview, stats: tabStats, topics: tabTopics, settings: tabSettings };
 
 // ------------------------------------------------------------------ #/noi-nhan
 
-async function viewRecipients(route, seq) {
-  const [list, listen] = await Promise.all([api("GET", "/api/recipients"), api("GET", "/api/zalo/listen")]);
-  if (seq !== renderSeq) return;
-  if (!list.some((r) => r.id === selectedRecipient)) selectedRecipient = list.length ? list[0].id : null;
-  const panel = el("div", { class: "card" });
-  const items = list.map((r) => {
-    const item = el("div", { class: "list-item", tabIndex: 0 },
-      el("span", { text: recipientName(r) }),
-      el("span", { class: "tag", text: r.is_group ? "nhóm" : "cá nhân" }));
-    const pick = () => {
-      selectedRecipient = r.id;
-      listBox.querySelectorAll(".list-item").forEach((n) => n.classList.remove("selected"));
-      item.classList.add("selected");
-      showPanel(r);
-    };
-    item.addEventListener("click", pick);
-    item.addEventListener("keydown", (e) => { if (e.key === "Enter") pick(); });
-    if (r.id === selectedRecipient) item.classList.add("selected");
-    return item;
+function recipientCard(r, notifyAppState, bot) {
+  const msg = msgBox();
+  const testBtn = button("Gửi thử", () => act(testBtn, msg, async () => {
+    const res = await api("POST", `/api/recipients/${r.id}/test`);
+    if (res.ok) say(msg, "Đã gửi tin thử. Xem trên Zalo.", "ok");
+    else say(msg, res.error, "error");
+  }));
+  const label = el("input", { type: "text", class: "wide", value: r.label, maxLength: 60, placeholder: "Tên gợi nhớ",
+    attrs: { "aria-label": "Tên gợi nhớ" } });
+  const renameRow = el("div", { class: "row", hidden: true });
+  const actions = el("div", { class: "row" });
+  const saveName = button("Lưu tên", () => act(saveName, msg, async () => {
+    await api("PUT", `/api/recipients/${r.id}`, { version: r.version, label: label.value });
+    render();
+  }), "primary");
+  const cancel = button("Huỷ", () => {
+    label.value = r.label;
+    renameRow.hidden = true;
+    actions.hidden = false;
   });
-  const listBox = el("div", { class: "card" }, el("h3", { text: "Danh sách" }),
-    items.length ? items : el("p", { class: "muted", text: "Chưa có nơi nhận. Bấm “Lấy ID” bên dưới." }));
-
-  function showPanel(r) {
-    const msg = msgBox();
-    const label = el("input", { type: "text", class: "wide", value: r.label, maxLength: 60, placeholder: "Tên gợi nhớ" });
-    const renameBtn = button("Đổi tên", () => act(renameBtn, msg, async () => {
-      await api("PUT", `/api/recipients/${r.id}`, { version: r.version, label: label.value });
+  renameRow.append(label, saveName, cancel);
+  const renameBtn = button("Đổi tên", () => {
+    renameRow.hidden = false;
+    actions.hidden = true;
+    label.focus();
+  });
+  const delBtn = button("Xoá", () => {
+    if (!confirm(`Xoá nơi nhận “${recipientName(r)}”? Các page sẽ không gửi tới đây nữa.`)) return;
+    act(delBtn, msg, async () => {
+      await api("DELETE", `/api/recipients/${r.id}`);
       render();
-    }));
-    const testBtn = button("Gửi thử", () => act(testBtn, msg, async () => {
-      const res = await api("POST", `/api/recipients/${r.id}/test`);
-      if (res.ok) say(msg, "Đã gửi tin thử. Xem trên Zalo.", "ok");
-      else say(msg, res.error, "error");
-    }));
-    const delBtn = button("Xoá", () => {
-      if (!confirm(`Xoá nơi nhận “${recipientName(r)}”? Các page sẽ không gửi tới đây nữa.`)) return;
-      act(delBtn, msg, async () => {
-        await api("DELETE", `/api/recipients/${r.id}`);
-        selectedRecipient = null;
-        render();
-      });
-    }, "danger");
-    panel.replaceChildren(
-      el("h3", { text: recipientName(r) }),
-      el("p", { class: "muted small", text: `${r.is_group ? "Nhóm" : "Cá nhân"} · Chat ID …${String(r.chat_id).slice(-6)}` }),
-      el("p", { class: "label", text: "Nhận tin của:" }),
-      r.pages.length
-        ? el("ul", {}, r.pages.map((pg) => el("li", {}, el("a", { href: `${ROUTES.page}${pg.id}`, text: pg.name }))))
-        : el("p", { class: "muted", text: "Chưa nhận tin của page nào. Chọn ở trang của page (Cài đặt → Gửi nhắc tới)." }),
-      field("Tên gợi nhớ", el("div", { class: "row" }, label, renameBtn)),
-      el("div", { class: "row" }, testBtn, el("span", { class: "spacer" }), delBtn),
-      msg);
-  }
-  if (selectedRecipient !== null) showPanel(list.find((r) => r.id === selectedRecipient));
-  else panel.append(el("p", { class: "muted", text: "Chọn một nơi nhận để xem chi tiết." }));
+    });
+  }, "danger");
+  actions.append(testBtn, renameBtn, el("span", { class: "spacer" }), delBtn);
+  const pages = r.pages || [];
+  return el("li", { class: "card recipient-card" },
+    el("div", { class: "card-head" },
+      el("h2", { text: `${recipientIcon(r)} ${recipientName(r)}` }),
+      el("span", { class: "tag", text: recipientType(r) })),
+    bot.set ? el("p", { class: "small", text: `Bot gửi: ${botText(bot)}` }) : null,
+    pages.length
+      ? el("div", {},
+        el("p", { class: "label", text: `Nhận tin của ${pages.length} page` }),
+        el("ul", { class: "kind-list" }, pages.map((pg) => el("li", {},
+          link(pg.name, `${ROUTES.page}${pg.id}`),
+          pg.enabled === false ? el("span", { class: "muted", text: " (đang tắt)" }) : null,
+          el("span", { class: "kinds", text: ` – ${recipientKinds(pg).join(" · ")}` })))))
+      : note("Chưa nhận tin của page nào. Chọn ở trang của page → Cài đặt page → Gửi nhắc tới."),
+    notifyAppState && pages.length ? el("p", { class: "small", text: "Tin chung: Bật/tắt/thoát app · Cập nhật" }) : null,
+    el("p", { class: "small muted", text: `Mã chat …${String(r.chat_id).slice(-6)}` }),
+    msg, actions, renameRow);
+}
 
-  // --- Lấy ID: nghe bot Zalo 2 phút
+async function viewRecipients(route, seq) {
+  const [list, listen, settings] = await Promise.all([api("GET", "/api/recipients"), api("GET", "/api/zalo/listen"),
+    api("GET", "/api/settings")]);
+  if (seq !== renderSeq) return;
+  const bot = botOf(settings);
+
+  const strip = el("section", { class: "card bot-strip" },
+    bot.set
+      ? el("div", { class: "row" }, el("span", { text: `🤖 Bot gửi tin: ${botText(bot)}` }), el("span", { class: "spacer" }),
+        link("Đổi ở Cài đặt →", ROUTES.settings))
+      : el("div", { class: "row" }, el("span", { class: "warn-text", text: "⚠ Chưa có token bot Zalo – chưa gửi được tin." }),
+        el("span", { class: "spacer" }), el("a", { class: "button primary", href: ROUTES.settings, text: "Mở Cài đặt" })));
+
+  // --- Thêm nơi nhận: nghe bot Zalo 2 phút
   const listenMsg = msgBox();
-  const found = el("div");
-  const listenState = el("p", { class: "muted" });
-  const listenBtn = button("Lấy ID", () => act(listenBtn, listenMsg, async () => {
+  const found = el("ul", { class: "found-list" });
+  const listenState = el("span", { class: "muted" });
+  const listenBtn = button("Bắt đầu tìm", () => act(listenBtn, listenMsg, async () => {
     showListen(await api("POST", "/api/zalo/listen"));
     poll();
   }), "primary");
+  listenBtn.disabled = !bot.set;
   function showListen(st) {
-    listenBtn.disabled = st.listening;
+    listenBtn.disabled = st.listening || !bot.set;
     listenState.textContent = st.listening ? `Đang nghe… còn ${st.seconds_left} giây.` : "";
     if (st.error) say(listenMsg, st.error, "error");
     found.replaceChildren(...st.found.map((f) => {
@@ -737,9 +1258,9 @@ async function viewRecipients(route, seq) {
         await api("POST", "/api/recipients", { chat_id: f.chat_id, label: f.sender, is_group: f.group });
         render();
       }), "primary");
-      return el("div", { class: "list-item" },
-        el("span", {}, el("strong", { text: f.sender }), ` (${f.group ? "nhóm" : "cá nhân"}) `,
-          el("span", { class: "muted", text: f.text ? `“${f.text}”` : "" })),
+      return el("li", { class: "found-row" },
+        el("span", {}, el("strong", { text: `${f.group ? "👥" : "👤"} ${f.sender}` }),
+          el("span", { class: "muted", text: ` · ${f.group ? "Nhóm" : "Cá nhân"}${f.text ? ` · “${f.text}”` : ""}` })),
         f.known ? el("span", { class: "tag ok", text: "Đã có" }) : addBtn, rowMsg);
     }));
   }
@@ -759,13 +1280,23 @@ async function viewRecipients(route, seq) {
   showListen(listen);
   if (listen.listening) poll();
 
+  const cards = list.length
+    ? el("ul", { class: "cards" }, list.map((r) => recipientCard(r, settings.notify_app_state, bot)))
+    : el("section", { class: "card" }, emptyState({ icon: "👥", title: "Chưa có nơi nhận",
+      text: "Thêm người hoặc nhóm Zalo ở ô “Thêm nơi nhận” bên dưới." }));
+
   app.replaceChildren(el("div", {},
     el("h1", { text: "Nơi nhận Zalo" }),
-    el("p", { class: "muted", text: "Mỗi nơi nhận là 1 người hoặc 1 nhóm Zalo đã nhắn cho bot. Bấm vào để xem nơi đó nhận tin của page nào." }),
-    el("div", { class: "split" }, listBox, panel),
-    el("div", { class: "card" }, el("h3", { text: "Lấy ID nơi nhận mới" }),
-      el("p", { text: "Bấm “Lấy ID”, rồi trong 2 phút nhắn 1 tin bất kỳ cho bot Zalo (từ điện thoại, hoặc trong nhóm có bot)." }),
-      el("div", { class: "row" }, listenBtn, listenState), listenMsg, found)));
+    el("p", { class: "muted", text: "Tin nhắc được gửi bởi 1 bot Zalo chung tới các người/nhóm dưới đây." }),
+    strip, cards,
+    el("section", { class: "card" }, cardHead("Thêm nơi nhận"),
+      el("ol", { class: "steps" },
+        el("li", { text: "Bấm “Bắt đầu tìm”." }),
+        el("li", { text: "Trong 2 phút, nhắn 1 tin bất kỳ cho bot (hoặc trong nhóm có bot: gõ @, chọn bot, gõ thêm chữ)." }),
+        el("li", { text: "Bấm “Thêm” ở dòng hiện ra." })),
+      el("div", { class: "row" }, listenBtn, listenState),
+      bot.set ? null : el("p", { class: "hint", text: "Cần token bot Zalo trước (ở Cài đặt) thì mới tìm được." }),
+      listenMsg, found)));
 }
 
 // ------------------------------------------------------------------ #/tu-khoa
@@ -782,7 +1313,7 @@ async function viewKeywords(route, seq) {
 
   const termMsg = msgBox();
   const termRows = terms.map((t) => {
-    const select = el("select", {}, el("option", { value: "", text: "Chọn nhóm…" }),
+    const select = el("select", { attrs: { "aria-label": `Nhóm cho “${t.term}”` } }, el("option", { value: "", text: "Chọn nhóm…" }),
       countable.map((name) => el("option", { value: name, text: name })));
     const assignBtn = button("Đưa vào nhóm", () => act(assignBtn, termMsg, async () => {
       if (!select.value) throw new Error("Chọn nhóm trước.");
@@ -793,37 +1324,39 @@ async function viewKeywords(route, seq) {
       await api("POST", "/api/topics/ignore", { phrase: t.term });
       render();
     }), "link");
-    return el("tr", {},
-      el("td", { text: t.term }), el("td", { class: "num", text: String(t.count) }),
-      el("td", { class: "hide-sm", text: dayLabel(t.last_day) }),
-      el("td", {}, el("div", { class: "row" }, select, assignBtn, ignoreBtn)));
+    return el("li", { class: "term-row" },
+      el("div", { class: "term-main" }, el("strong", { text: t.term }),
+        el("span", { class: "small muted", text: ` · ${t.count} lần · gần nhất ${dayLabel(t.last_day)}` })),
+      el("div", { class: "term-actions" }, select, assignBtn, ignoreBtn));
   });
 
   const dictMsg = msgBox();
   const topicCards = topics.map((t) => {
-    const input = el("input", { type: "text", placeholder: "Thêm cụm từ", maxLength: 100 });
+    const input = el("input", { type: "text", placeholder: "Thêm cụm từ", maxLength: 100,
+      attrs: { "aria-label": `Thêm cụm từ vào ${topicLabel(t.topic)}` } });
     const addBtn = button("Thêm", () => act(addBtn, dictMsg, async () => {
       await api("POST", "/api/topics/keywords", { topic: t.topic, phrase: input.value });
       render();
     }));
     input.addEventListener("keydown", (e) => { if (e.key === "Enter") addBtn.click(); });
-    return el("div", {},
+    return el("div", { class: "topic-group" },
       el("h3", { text: topicLabel(t.topic) }),
       el("div", { class: "chips" }, t.phrases.map((ph) => el("span", { class: "chip" }, ph,
-        button("×", () => act(null, dictMsg, async () => {
-          await api("DELETE", "/api/topics/keywords", { topic: t.topic, phrase: ph });
-          render();
-        }))))),
+        el("button", { type: "button", class: "chip-x", text: "×", attrs: { "aria-label": `Xoá cụm từ “${ph}”` },
+          events: { click: () => act(null, dictMsg, async () => {
+            await api("DELETE", "/api/topics/keywords", { topic: t.topic, phrase: ph });
+            render();
+          }) } })))),
       el("div", { class: "row" }, input, addBtn));
   });
-  const newTopic = el("input", { type: "text", placeholder: "Tên nhóm mới", maxLength: 60 });
-  const newPhrase = el("input", { type: "text", placeholder: "Cụm từ đầu tiên", maxLength: 100 });
+  const newTopic = el("input", { type: "text", placeholder: "Tên nhóm mới", maxLength: 60, attrs: { "aria-label": "Tên nhóm mới" } });
+  const newPhrase = el("input", { type: "text", placeholder: "Cụm từ đầu tiên", maxLength: 100, attrs: { "aria-label": "Cụm từ đầu tiên" } });
   const newBtn = button("Tạo nhóm", () => act(newBtn, dictMsg, async () => {
     await api("POST", "/api/topics/keywords", { topic: newTopic.value, phrase: newPhrase.value });
     render();
   }));
 
-  const fileInput = el("input", { type: "file", accept: ".csv,text/csv" });
+  const fileInput = el("input", { type: "file", accept: ".csv,text/csv", attrs: { "aria-label": "Chọn file CSV" } });
   const importMsg = msgBox();
   const importBtn = button("Nhập", () => act(importBtn, importMsg, async () => {
     const file = fileInput.files[0];
@@ -837,16 +1370,14 @@ async function viewKeywords(route, seq) {
   app.replaceChildren(el("div", {},
     el("h1", { text: "Từ khoá – khách hay hỏi gì" }),
     el("p", { class: "muted", text: "App xếp câu hỏi của khách vào nhóm theo các cụm từ dưới đây. Sửa xong chỉ áp dụng cho tin về sau." }),
-    el("div", { class: "card" }, el("h2", { text: "Từ chưa phân loại" }),
-      terms.length
-        ? el("table", {}, el("thead", {}, el("tr", {}, el("th", { text: "Từ" }), el("th", { class: "num", text: "Số lần" }),
-          el("th", { class: "hide-sm", text: "Gần nhất" }), el("th", { text: "" }))), el("tbody", {}, termRows))
-        : el("p", { class: "muted", text: "Chưa có từ nào." }),
+    el("section", { class: "card" }, cardHead("Từ chưa phân loại"),
+      terms.length ? el("ul", { class: "term-list" }, termRows)
+        : emptyState({ icon: "✔", title: "Chưa có từ nào", text: "Từ khách hay dùng mà chưa thuộc nhóm nào sẽ hiện ở đây." }),
       termMsg),
-    el("div", { class: "card" }, el("h2", { text: "Nhóm từ khoá" }), dictMsg,
+    el("section", { class: "card" }, cardHead("Nhóm từ khoá"), dictMsg,
       topicCards.length ? topicCards : el("p", { class: "muted", text: "Chưa có nhóm nào." }),
       el("h3", { text: "Thêm nhóm mới" }), el("div", { class: "row" }, newTopic, newPhrase, newBtn)),
-    el("div", { class: "card" }, el("h2", { text: "Excel" }),
+    el("section", { class: "card" }, cardHead("Excel (file CSV)"),
       el("div", { class: "row" },
         el("a", { class: "button", href: "/api/topics/export.csv?what=keywords", download: "tu-khoa.csv", text: "Xuất từ khoá" }),
         el("a", { class: "button", href: "/api/topics/export.csv?what=unclassified", download: "tu-chua-phan-loai.csv",
@@ -857,14 +1388,70 @@ async function viewKeywords(route, seq) {
 
 // ------------------------------------------------------------------ #/cai-dat
 
+/** Thẻ "Tin báo trạng thái app": ví dụ tin bật/tắt/thoát/cập nhật dựng từ page thật. */
+function statusSamplesCard(notify, samples, botName) {
+  const kinds = [["on", "Bật"], ["off", "Tắt"], ["exit", "Thoát"], ["update", "Cập nhật"]];
+  const preview = zaloPreview(samples ? samples.on : "", botName);
+  const others = samples
+    ? el("details", { class: "others" },
+      el("summary", { text: "Tin khác app có thể gửi" }),
+      el("p", { class: "label", text: "Báo lỗi token Facebook" }), zaloPreview(samples.error, botName).node,
+      el("p", { class: "label", text: "Facebook tạm giới hạn" }), zaloPreview(samples.rate_limited, botName).node,
+      el("p", { class: "small", text: "Báo cáo tuần: gửi sáng thứ Hai cho page bật “Khách hay hỏi gì” – 5 nhóm khách hỏi nhiều nhất tuần trước." }),
+      el("p", { class: "small", text: "Tin thử: gửi khi bấm “Gửi thử” ở Nơi nhận Zalo." }))
+    : null;
+  return el("section", { class: "card" }, cardHead("Tin báo trạng thái app"),
+    notify.node,
+    el("p", { class: "muted", text: "Mỗi nơi nhận nhận 1 tin gộp các page của mình. Ví dụ với các page hiện có:" }),
+    samples
+      ? el("div", {}, toolbar([segmented(kinds, "on", (k) => preview.set(samples[k]), "Loại tin")], []), preview.node)
+      : el("p", { class: "muted", text: "Chưa xem được tin mẫu." }),
+    others);
+}
+
 async function viewSettings(route, seq) {
-  const s = await api("GET", "/api/settings");
+  const [s, state, samples] = await Promise.all([api("GET", "/api/settings"), api("GET", "/api/state"),
+    api("GET", "/api/messages/samples").catch(() => null)]);
   if (seq !== renderSeq) return;
+  const bot = botOf(s);
+  const firstPage = (state.pages || [])[0];
   const msg = msgBox();
-  const station = el("input", { type: "text", class: "wide", value: s.station_name, maxLength: 40 });
-  const remind = templateEditor("Tin nhắc", "tpl_remind", s.tpl_remind);
-  const cleared = templateEditor("Tin đã đọc hết", "tpl_cleared", s.tpl_cleared);
-  const notify = checkbox("Báo Zalo khi bật, tắt hoặc thoát app", s.notify_app_state);
+
+  // --- Bot Zalo (lưu riêng)
+  const botMsg = msgBox();
+  const botInfo = el("div", {}, botLine(bot));
+  const checkBot = button("Kiểm tra bot", () => act(checkBot, botMsg, async () => {
+    const r = await api("POST", "/api/zalo/check");
+    if (r.ok) {
+      botInfo.replaceChildren(botLine({ set: true, name: r.name, id_hint: r.id_hint }));
+      say(botMsg, r.name ? `Bot hoạt động: ${r.name}.` : "Bot hoạt động.", "ok");
+    } else {
+      say(botMsg, r.error || "Không kiểm tra được bot.", "error");
+    }
+  }));
+  checkBot.hidden = !bot.set;
+  const tokenInput = el("textarea", { class: "token", placeholder: "Dán token bot Zalo", spellcheck: false, autocomplete: "off",
+    attrs: { "aria-label": "Token bot Zalo" } });
+  const tokenSave = button("Lưu token", () => act(tokenSave, botMsg, async () => {
+    const t = tokenInput.value.trim();
+    if (!t) throw new Error("Chưa dán token.");
+    await api("PUT", "/api/settings", { version: s.version, zalo_token: t });
+    render();
+  }), "primary");
+  const tokenEdit = el("div", { hidden: bot.set }, tokenInput, el("div", { class: "row" }, tokenSave));
+  const tokenOpen = button(bot.set ? "Đổi token" : "Nhập token", () => {
+    tokenEdit.hidden = false;
+    tokenOpen.hidden = true;
+    tokenInput.focus();
+  });
+  tokenOpen.hidden = !bot.set;
+
+  // --- Form cài đặt chung (một thanh Lưu)
+  const station = el("input", { type: "text", class: "wide", value: s.station_name, maxLength: 40, attrs: { "aria-label": "Tên trạm" } });
+  const common = { pageId: firstPage ? firstPage.id : null, defaults: s.defaults, vars: s.vars, botName: botLabel(bot), mode: "custom" };
+  const remind = templateBlock({ ...common, title: "Tin nhắc (khi còn tin chưa đọc)", key: "tpl_remind", customValue: s.tpl_remind });
+  const cleared = templateBlock({ ...common, title: "Tin đã đọc hết", key: "tpl_cleared", customValue: s.tpl_cleared, varsOpen: false });
+  const notify = checkbox("Báo Zalo khi bật, tắt, thoát app hoặc cập nhật", s.notify_app_state);
   const autostart = checkbox("Tự mở app cùng Windows", s.autostart_windows);
   const saveBtn = button("Lưu", () => act(saveBtn, msg, async () => {
     await api("PUT", "/api/settings", {
@@ -873,34 +1460,30 @@ async function viewSettings(route, seq) {
     });
     render();
   }), "primary");
-
-  const tokenMsg = msgBox();
-  const tokenInput = el("textarea", { class: "token", placeholder: "Dán token bot Zalo", spellcheck: false, autocomplete: "off" });
-  const tokenSave = button("Lưu token", () => act(tokenSave, tokenMsg, async () => {
-    const t = tokenInput.value.trim();
-    if (!t) throw new Error("Chưa dán token.");
-    await api("PUT", "/api/settings", { version: s.version, zalo_token: t });
-    render();
-  }), "primary");
-  const tokenEdit = el("div", { hidden: true }, tokenInput, el("div", { class: "row" }, tokenSave), tokenMsg);
-  const tokenOpen = button("Đổi", () => {
-    tokenEdit.hidden = false;
-    tokenOpen.hidden = true;
-    tokenInput.focus();
-  });
+  const bar = saveBar(saveBtn, msg);
+  const form = el("div", { class: "form" },
+    el("section", { class: "card" }, cardHead("Tên trạm"),
+      field("Tên trạm", station, "Hiện ở dòng cuối tin bật/tắt/thoát: 🏠 Trạm: …  (tối đa 40 ký tự)")),
+    el("section", { class: "card" }, cardHead("Mẫu tin chung"),
+      el("p", { class: "muted", text: firstPage
+        ? `Dùng cho mọi page chọn “mẫu chung”. Xem trước với page “${firstPage.name}”.`
+        : "Dùng cho mọi page chọn “mẫu chung”." }),
+      remind.node, cleared.node),
+    statusSamplesCard(notify, samples, botLabel(bot)),
+    el("section", { class: "card" }, cardHead("Khởi động cùng Windows"), autostart.node),
+    bar.node);
+  watchDirty(form, bar);
 
   app.replaceChildren(el("div", {},
     el("h1", { text: "Cài đặt chung" }),
-    el("div", { class: "card" },
-      field("Tên trạm", station, "Hiện ở dòng cuối tin bật/tắt/thoát: 🏠 Trạm: …  (tối đa 40 ký tự)"),
-      field("Token bot Zalo", el("div", {},
-        el("div", { class: "row" }, el("span", { text: s.zalo_token.set ? `Đã có (${s.zalo_token.hint})` : "Chưa có" }), tokenOpen),
-        tokenEdit))),
-    el("div", { class: "card" }, el("h2", { text: "Mẫu tin chung" }),
-      el("p", { class: "muted", text: "Dùng cho mọi page chọn “mẫu chung”." }),
-      remind.node, cleared.node, varsList(s.vars)),
-    el("div", { class: "card" }, notify.node, el("br"), autostart.node),
-    el("div", { class: "row" }, saveBtn), msg));
+    el("section", { class: "card" }, cardHead("Bot Zalo"),
+      botInfo,
+      el("p", { class: "small muted", text: bot.set ? `Token: đã có (${s.zalo_token.hint})` : "Bot Zalo gửi mọi tin nhắc tới nơi nhận." }),
+      el("div", { class: "row" }, checkBot, tokenOpen), tokenEdit, botMsg),
+    form,
+    el("section", { class: "card danger-zone" }, cardHead("Thoát app"),
+      el("p", { class: "muted", text: "Thoát hẳn thì app ngừng nhắc tin cho mọi page cho tới khi mở lại." }),
+      button("Thoát app", quitApp, "danger"))));
 }
 
 // ------------------------------------------------------------------ #/nhat-ky
@@ -908,7 +1491,7 @@ async function viewSettings(route, seq) {
 async function viewLog(route, seq) {
   const state = await api("GET", "/api/state");
   if (seq !== renderSeq) return;
-  const filter = el("select", {}, el("option", { value: "", text: "Tất cả page" }),
+  const filter = el("select", { attrs: { "aria-label": "Lọc theo page" } }, el("option", { value: "", text: "Tất cả page" }),
     (state.pages || []).map((p) => el("option", { value: String(p.id), text: p.name })));
   const rows = el("div");
   const msg = msgBox();
@@ -919,7 +1502,7 @@ async function viewLog(route, seq) {
       rows.replaceChildren(...(lines.length ? lines.slice().reverse().map((r) =>
         el("div", { class: `log-row ${r.level}` },
           el("span", { class: "at", text: dateTime(r.at) }), el("span", { class: "text", text: r.text })))
-        : [el("p", { class: "muted", text: "Chưa có dòng nào." })]));
+        : [emptyState({ icon: "📝", title: "Chưa có dòng nào" })]));
     } catch (e) {
       if (e.status !== 401) say(msg, e.message, "error");
     }
@@ -927,8 +1510,8 @@ async function viewLog(route, seq) {
   filter.addEventListener("change", load);
   app.replaceChildren(el("div", {},
     el("h1", { text: "Nhật ký" }),
-    el("div", { class: "row" }, filter, button("Tải lại", load)),
-    msg, el("div", { class: "card" }, rows)));
+    toolbar([filter], [button("Tải lại", load)]),
+    msg, el("section", { class: "card" }, rows)));
   await load();
 }
 
@@ -941,8 +1524,9 @@ const VIEWS = {
 
 function parseRoute() {
   const hash = location.hash || ROUTES.overview;
-  const pageMatch = hash.match(/^#\/page\/(\d+)$/);
-  if (pageMatch) return { name: "page", id: Number(pageMatch[1]) };
+  // #/page/{id}, #/page/{id}/khach-moi, #/page/{id}/chu-de, #/page/{id}/cai-dat
+  const pageMatch = hash.match(/^#\/page\/(\d+)(?:\/(khach-moi|chu-de|cai-dat))?\/?$/);
+  if (pageMatch) return { name: "page", id: Number(pageMatch[1]), tab: PAGE_TABS[pageMatch[2] || ""] };
   for (const [name, value] of Object.entries(ROUTES)) {
     if (name !== "page" && hash === value) return { name };
   }
@@ -951,8 +1535,14 @@ function parseRoute() {
 
 async function render() {
   if (stopped) return;
-  stopTimers();
   const route = parseRoute();
+  // Đổi thẻ trong cùng một page: chỉ đổi thẻ (giữ vòng hỏi trạng thái của đầu trang).
+  if (route.name === "page" && pageView && pageView.id === route.id && pageView.seq === renderSeq) {
+    if (pageView.tab !== route.tab) await pageView.showTab(route.tab);
+    return;
+  }
+  stopTimers();
+  pageView = null;
   const seq = ++renderSeq;
   document.querySelectorAll("#nav a[data-route]").forEach((a) =>
     a.classList.toggle("active", a.dataset.route === NAV_OF_ROUTE[route.name]));
@@ -961,6 +1551,33 @@ async function render() {
   } catch (e) {
     if (seq === renderSeq && e.status !== 401) showViewError(e);
   }
+}
+
+// ------------------------------------------------------------------ thanh báo, màn hình hết phiên
+
+function showStale() {
+  if (bannerArea.querySelector(".stale")) return;
+  bannerArea.append(el("div", { class: "banner error stale" },
+    el("span", { text: STALE_TEXT }),
+    button("Tải lại", () => location.reload(), "primary")));
+}
+
+function showGone(title, text) {
+  stopped = true;
+  stopTimers();
+  setTabIcon("off");
+  document.getElementById("nav").hidden = true;
+  bannerArea.replaceChildren();
+  app.replaceChildren(el("div", { class: "card gone" },
+    el("h1", { text: title || "Phiên làm việc đã hết" }),
+    el("p", { text: text || GONE_TEXT })));
+}
+
+function showViewError(e) {
+  if (stopped) return;
+  app.replaceChildren(el("div", { class: "card" },
+    el("p", { class: "msg error", text: e.message || "Có lỗi, thử lại." }),
+    button("Thử lại", () => { pageView = null; render(); })));
 }
 
 window.addEventListener("hashchange", render);

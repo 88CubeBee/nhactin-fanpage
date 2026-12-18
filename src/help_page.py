@@ -13,6 +13,7 @@ Link ra ngoài luôn mở tab mới để không mất trang hướng dẫn.
 HELP_HTML = r"""<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Hướng dẫn – Nhắc tin Fanpage</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <style>
 *{box-sizing:border-box}
 body{font-family:"Segoe UI",Arial,sans-serif;margin:0;background:#f6f7f9;color:#1f2937;line-height:1.55}
@@ -80,7 +81,7 @@ Sau đó cài app trên máy nhân viên theo tab <b>Nhân viên → Cài app l�
           App tự mở <b>giao diện</b> trong trình duyệt (Chrome, Edge…).</li>
       <li>Vào <b>Cài đặt chung</b>: dán <b>Token bot Zalo</b>, đặt <b>Tên trạm</b> (xem <a href="#tram" data-go="tram">Tên trạm</a>),
           tick <b>Tự mở cùng Windows</b> → <b class="btn">Lưu</b>.</li>
-      <li>Vào <b>Nơi nhận</b>: thêm chat riêng của bạn, nhóm Zalo của shop… theo
+      <li>Vào <b>Nơi nhận Zalo</b>: thêm chat riêng của bạn, nhóm Zalo của shop… theo
           <a href="#muc-4" data-go="muc-4">Mục 4 → Thêm nơi nhận</a>. Bấm <b class="btn">Gửi thử</b> để chắc chắn nhận được.</li>
       <li>Về <b>Tổng quan</b> → <b class="btn">+ Thêm page</b> cho từng fanpage (xem <a href="#them-page" data-go="them-page">Thêm page</a>).</li>
       <li><b>Để máy không tự ngủ</b> trong giờ làm: <b>Start</b> → <b>Settings</b> (Cài đặt) → <b>System</b> → <b>Power</b>
@@ -97,9 +98,9 @@ Sau đó cài app trên máy nhân viên theo tab <b>Nhân viên → Cài app l�
           Mở lại file <code>NhacTinFanpage.exe</code> cũng được.</li>
       <li>Chỉ mở được từ icon hoặc từ file exe. Lưu trang vào dấu trang rồi mở lại sau sẽ bị báo
           “mở từ icon lá cờ ở khay”: đó là để người khác không vào được.</li>
-      <li><b>Thoát hẳn</b> (chuột phải icon → <b>Thoát hẳn</b>, hoặc nút <b class="btn">Thoát</b> trên giao diện):
+      <li><b>Thoát hẳn</b> (chuột phải icon → <b>Thoát hẳn</b>, hoặc nút <b class="btn">Thoát app</b> ở cuối mục Cài đặt):
           app tắt, KHÔNG còn nhắc, nơi nhận Zalo được báo app đã thoát.
-          Không thấy icon lá cờ thì dùng nút <b class="btn">Thoát</b> trên giao diện.</li>
+          Không thấy icon lá cờ thì dùng nút <b class="btn">Thoát app</b> ở cuối mục Cài đặt.</li>
     </ul>
   </div>
 
@@ -166,7 +167,8 @@ Sau đó cài app trên máy nhân viên theo tab <b>Nhân viên → Cài app l�
     <ul>
       <li><b>Mặc định tắt.</b> Bật riêng từng page: vào page → <b>Khách hay hỏi gì</b> → bật công tắc
           (vì app phải đọc nội dung tin khách).</li>
-      <li>Mỗi ngày app đọc tin của <b>hôm trước</b>, rồi đếm. Muốn xem ngay: <b class="btn">Đọc tin ngay</b>.</li>
+      <li>Mỗi ngày app đọc tin của <b>hôm trước</b>, rồi đếm. Tin nhắn hôm nay chỉ được đếm <b>sau 0 giờ đêm nay</b>.
+        Nút <b class="btn">Đọc tin ngay</b> chỉ đọc bù những ngày đã qua mà app chưa đọc (ví dụ máy tắt hôm qua).</li>
       <li>Đếm <b>theo khách mỗi ngày</b>: một khách hỏi giá 3 lần trong ngày vẫn tính 1 (“N khách hỏi về Giá”).</li>
       <li>App <b>KHÔNG lưu câu khách</b>, không lưu tên hay số điện thoại. Chỉ lưu <b>số đếm</b> và các
           <b>từ chưa phân loại</b> (1–2 chữ, tự xoá sau 13 tuần).</li>
@@ -201,18 +203,22 @@ Sau đó cài app trên máy nhân viên theo tab <b>Nhân viên → Cài app l�
     <b>Cài đặt</b> → <b class="btn">Đổi token</b> → dán → lưu.
     <br><span class="note">Quản lý xem cách tạo token mới ở tab Người quản lý → Bước 4.</span></div></details>
   <details id="muc-2"><summary><span class="tag">Mục 2</span>Token còn thiếu quyền</summary><div>
-    Báo quản lý: <i>“token thiếu quyền (Mục 2)”</i>. Nhận token mới → vào page → <b>Cài đặt</b> →
-    <b class="btn">Đổi token</b>.</div></details>
+    Báo quản lý: <i>“token thiếu quyền (Mục 2)”</i> kèm nguyên câu báo (câu báo ghi rõ thiếu quyền nào, ví dụ
+    <b>pages_messaging</b>; câu gốc của Facebook có trong <b>Nhật ký</b>). Quản lý bật quyền đó ở
+    <a href="#b3" data-go="b3">Bước 3</a>, rồi tạo token mới ở Bước 4 – khi bấm <b>Kết nối</b> phải để tick
+    <b>mọi</b> quyền. Nếu câu báo là <i>“token cá nhân”</i>: đã dán nhầm token của tài khoản, cần
+    Page Token (bấm <b>Tạo</b> cạnh tên page). Có token mới → vào page → <b>Cài đặt page</b> →
+    <b class="btn">Đổi token</b> (page đã xoá thì dùng <b>+ Thêm page</b>).</div></details>
   <details id="muc-3"><summary><span class="tag">Mục 3</span>Token không thuộc page này</summary><div>
     Token đang dùng không khớp với page. Xin quản lý đúng token của page đó → <b class="btn">Đổi token</b>.
     Muốn theo dõi một page khác thì dùng <b class="btn">+ Thêm page</b>. Vẫn sai → báo quản lý <i>“Mục 3”</i>.</div></details>
   <details id="muc-4"><summary><span class="tag">Mục 4</span>Zalo: không gửi được / thêm nơi nhận</summary><div>
     <b>Không gửi được:</b> vào <b>Cài đặt chung</b> → <b class="btn">Đổi</b> token bot Zalo, dán lại (không thừa dấu cách) →
-    vào <b>Nơi nhận</b> → <b class="btn">Gửi thử</b>. Vẫn lỗi → báo quản lý <i>“Mục 4”</i>.<br><br>
+    vào <b>Nơi nhận Zalo</b> → <b class="btn">Gửi thử</b>. Vẫn lỗi → báo quản lý <i>“Mục 4”</i>.<br><br>
     <b>Thêm nơi nhận</b> (chat riêng với bot, hoặc một nhóm Zalo):
     <ol>
       <li>Muốn nhận trong nhóm: thêm bot vào nhóm trước (trong nhóm → <b>Thêm thành viên</b> → tìm tên bot).</li>
-      <li>Trang <b>Nơi nhận</b> → bấm <b class="btn">Lấy ID</b>. App nghe trong 2 phút.</li>
+      <li>Trang <b>Nơi nhận Zalo</b> → bấm <b class="btn">Bắt đầu tìm</b>. App nghe trong 2 phút.</li>
       <li>Trong 2 phút đó, nhắn cho bot từ mỗi nơi muốn nhận:
         <ul><li>Chat riêng: mở chat với bot, gõ <code>toi</code> rồi gửi.</li>
             <li>Trong nhóm: gõ <code>@</code> → <b>chọn bot trong danh sách hiện ra</b> (tên bot chuyển xanh) → gõ tiếp
@@ -306,7 +312,7 @@ Sau đó cài app trên máy nhân viên theo tab <b>Nhân viên → Cài app l�
     <li>Tạo xong, Zalo gửi cho bạn <b>Token bot</b> (chuỗi dạng <code>123456789:AbC…</code>) → sao chép.</li>
     <li>Muốn nhận tin nhắc trong nhóm Zalo của shop: thêm bot vào nhóm đó (<b>Thêm thành viên</b> → tìm tên bot).</li>
   </ol><span class="note">Nên tạo <b>bot riêng</b> cho app này. Nếu bot đang dùng chung với hệ thống khác cũng đọc tin nhắn của bot,
-  nút <b>Lấy ID</b> trong app có thể không thấy gì.</span></div></details>
+  nút <b>Bắt đầu tìm</b> trong app có thể không thấy gì.</span></div></details>
 
   <details id="b7"><summary><span class="step">Bước 7</span>Cài app lên máy nhân viên</summary><div>
     Đưa cho nhân viên (hoặc tự làm): file zip của app, <b>Page Token</b> của từng page, <b>Token bot Zalo</b> và tên bot.

@@ -58,6 +58,85 @@ class StaticUiTests(unittest.TestCase):
         self.assertIn("Mở lại từ icon lá cờ ở khay", js)
         self.assertIn("createElementNS", js)
 
+    def test_page_tabs_have_deep_links_and_labels(self):
+        js = read("app.js")
+        for suffix in ("/khach-moi", "/chu-de", "/cai-dat"):
+            self.assertIn(suffix, js.replace('"khach-moi"', '"/khach-moi"').replace('"chu-de"', '"/chu-de"')
+                          .replace('"cai-dat"', '"/cai-dat"'), suffix)
+        self.assertRegex(js, r"#\\/page\\/\(\\d\+\)\(\?:\\/\(khach-moi\|chu-de\|cai-dat\)\)")
+        for text in ("Tổng quan", "Khách mới", "Khách hay hỏi gì", "Cài đặt page", "Kiểm tra ngay", "Bật đếm chủ đề"):
+            self.assertIn(f'"{text}"', js, text)
+        self.assertIn('"progress"', js)
+        self.assertIn('role: "tab"', js)
+        self.assertIn('"aria-selected"', js)
+        self.assertNotIn("hbarChart", js)
+        self.assertNotIn("pageTab =", js)
+
+    def test_css_has_component_layer_and_accessible_colours(self):
+        css = read("style.css")
+        self.assertIn("--primary:", css)
+        self.assertIn(":focus-visible", css)
+        self.assertIn("prefers-reduced-motion", css)
+        self.assertIn("pointer: coarse", css)
+        primary = re.search(r"button\.primary[^{]*\{([^}]*)\}", css).group(1)
+        self.assertIn("var(--primary)", primary)
+        self.assertNotIn("var(--brand)", primary)
+        for cls in (".toolbar", ".seg", ".empty-state", ".save-bar", ".zalo-preview", ".bubble", ".rank-list",
+                    ".pick-list", ".cards", ".ov-grid", ".note", ".page-card", ".danger-zone", ".term-row",
+                    ".var-table", ".tpl-grid", ".kpi", ".status-pill"):
+            self.assertRegex(css, re.escape(cls) + r"[\s,.:{\[>]", cls)
+        for dead in (".split", ".list-item", ".hbar", ".var {"):
+            self.assertNotIn(dead, css, dead)
+
+    def test_templates_show_real_preview_and_insertable_vars(self):
+        js = read("app.js")
+        for text in ("Dùng lại mẫu mặc định", "Biến dùng được – bấm để chèn", "/api/messages/samples", "setRangeText",
+                     "Tin Zalo sẽ gửi (giờ và số là ví dụ)", "Sửa mẫu chung →", "page_id"):
+            self.assertIn(text, js, text)
+        self.assertNotIn("Rê chuột lên biến", js)
+        self.assertNotIn("Xem trước (số liệu mẫu)", js)
+
+    def test_recipients_show_bot_pages_and_message_kinds(self):
+        js = read("app.js")
+        for text in ("Bot gửi tin", "Nhận tin của", "Nhắc tin chưa đọc", "Báo cáo tuần", "Bật/tắt/thoát app",
+                     "Mã chat", "Bắt đầu tìm", "/api/zalo/check", "đang nhận", "+ Thêm nơi nhận mới"):
+            self.assertIn(text, js, text)
+        self.assertNotIn("Chat ID", js)
+        self.assertNotIn("selectedRecipient", js)
+
+    def test_renamed_labels_and_safe_quit(self):
+        js = read("app.js")
+        html = read("index.html")
+        self.assertNotIn("Đếm tin ngay", js)
+        self.assertNotIn("Lấy ID", js)
+        for text in ("Thêm page này", "Có thay đổi chưa lưu", "Thoát app", "Gộp tin nhắn liền nhau", "Excel (file CSV)"):
+            self.assertIn(text, js, text)
+        self.assertIn("Nơi nhận Zalo</a>", html)
+        # "Thoát" chỉ còn ở Cài đặt chung (vùng nguy hiểm), không nằm cạnh danh sách page ở Tổng quan
+        overview = js[js.index("function overviewList"):js.index("async function quitApp")]
+        self.assertNotIn("quitApp", overview)
+
+    def test_tab_icon_follows_tray_state(self):
+        js = read("app.js")
+        for name in ("/favicon.svg", "/favicon-unread.svg", "/favicon-off.svg", "tray_state", 'link[rel="icon"]'):
+            self.assertIn(name, js, name)
+
+    def test_every_css_class_used_in_js_exists(self):
+        js = read("app.js")
+        css = read("style.css")
+        used = set()
+        for m in re.finditer(r'class: [`"]([^`"]+)[`"]', js):
+            for name in m.group(1).split():
+                if re.fullmatch(r"[a-z][a-z0-9_-]*", name):
+                    used.add(name)
+        # class chỉ dùng làm móc JS / ngữ nghĩa, không cần quy tắc CSS
+        exempt = {"stale", "form", "gone", "others", "vars", "tpl-editor", "picker", "pc-status", "recipient-card",
+                  "topic-group", "term-main", "chart-box", "hide-sm", "single", "inline", "four", "warn", "center",
+                  "indent", "kinds", "compact", "value", "name", "rank", "count", "icon", "title", "text", "label",
+                  "small", "muted", "ok", "error", "dirty-text", "spacer"}
+        missing = sorted(c for c in used - exempt if not re.search(r"\." + re.escape(c) + r"\b", css))
+        self.assertEqual(missing, [])
+
 
 if __name__ == "__main__":
     unittest.main()

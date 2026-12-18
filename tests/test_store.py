@@ -203,6 +203,9 @@ class SettingsTests(StoreCase):
         self.s.set_internal_setting("last_version", "2.0.0")
         st = self.s.get_settings()
         self.assertEqual((st["last_version"], st["settings_version"]), ("2.0.0", "2"))
+        self.s.set_internal_setting("zalo_bot_name", "Bot Shop")  # cached bot name never bumps the version
+        st = self.s.get_settings()
+        self.assertEqual((st["zalo_bot_name"], st["settings_version"]), ("Bot Shop", "2"))
         with self.assertRaises(ValueError):
             self.s.set_internal_setting("zalo_token", "x")
         with self.assertRaises(ValueError):
@@ -311,10 +314,16 @@ class RecipientTests(StoreCase):
         r1 = self.s.add_recipient("c1", "Một", is_group=True)
         r2 = self.s.add_recipient("c2", "")
         a = self.page(recipients=[r1, r2])
-        b = self.page(fb_id="1567", token=TOKEN_B, name="Shop B", recipients=[r1])
+        b = self.page(fb_id="1567", token=TOKEN_B, name="Shop B", recipients=[r1], enabled=False,
+                      notify_when_cleared=False, topics_enabled=True)
         rec = {r["id"]: r for r in self.s.list_recipients()}
-        self.assertEqual(rec[r1]["pages"], [{"id": a, "name": "Shop Mẫu"}, {"id": b, "name": "Shop B"}])
-        self.assertEqual(rec[r2]["pages"], [{"id": a, "name": "Shop Mẫu"}])
+        flags_a = {"enabled": True, "notify_when_cleared": True, "topics_enabled": False}
+        flags_b = {"enabled": False, "notify_when_cleared": False, "topics_enabled": True}
+        self.assertEqual(rec[r1]["pages"], [dict(id=a, name="Shop Mẫu", **flags_a), dict(id=b, name="Shop B", **flags_b)])
+        self.assertEqual(rec[r2]["pages"], [dict(id=a, name="Shop Mẫu", **flags_a)])
+        for page in rec[r1]["pages"]:
+            for key in flags_a:
+                self.assertIs(type(page[key]), bool, key)
         self.assertIs(rec[r1]["is_group"], True)
         self.assertIsNone(rec[r2]["is_group"])
 

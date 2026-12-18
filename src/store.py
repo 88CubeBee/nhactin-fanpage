@@ -37,7 +37,9 @@ RUNTIME_COLS = frozenset({
     "day", "streak_count", "streak_start", "last_msgs", "status", "status_text", "khach", "luot", "checked_at",
     "next_run", "jobs_day", "jobs_retry_at", "seeded_at", "insights_ok", "collect_cursor", "topics_note"})
 SETTINGS_VERSION = "settings_version"
-INTERNAL_SETTINGS = frozenset({"last_version"})  # app tự ghi, người dùng không sửa → không cần khoá version
+# app tự ghi, người dùng không sửa → không cần khoá version (zalo_bot_name: tên bot Zalo lấy từ getMe)
+INTERNAL_SETTINGS = frozenset({"last_version", "zalo_bot_name"})
+RECIPIENT_PAGE_FLAGS = ("enabled", "notify_when_cleared", "topics_enabled")
 LOG_KEEP = 2000
 UNCLASSIFIED_KEEP_DAYS = 13 * 7
 
@@ -271,16 +273,20 @@ class Store:
     # ------------------------------------------------------------ nơi nhận Zalo
 
     def list_recipients(self):
-        """Mọi nơi nhận, mỗi nơi kèm "pages": [{"id", "name"}] các page đang gửi tới nơi đó."""
+        """Mọi nơi nhận, mỗi nơi kèm "pages": [{"id", "name", "enabled", "notify_when_cleared", "topics_enabled"}]
+        các page đang gửi tới nơi đó (cờ đúng/sai cho biết nơi nhận đang nhận những loại tin nào)."""
+        flags = ", ".join(f"p.{c}" for c in RECIPIENT_PAGE_FLAGS)
         with self._lock:
             recs = [_recipient_dict(r) for r in
                     self._conn.execute("SELECT * FROM recipients ORDER BY id").fetchall()]
             links = self._conn.execute(
-                "SELECT pr.recipient_id, p.id, p.name FROM page_recipients pr JOIN pages p ON p.id = pr.page_id "
-                "ORDER BY p.sort_order, p.id").fetchall()
+                f"SELECT pr.recipient_id, p.id, p.name, {flags} FROM page_recipients pr "
+                "JOIN pages p ON p.id = pr.page_id ORDER BY p.sort_order, p.id").fetchall()
         by_rid = {}
-        for rid, pid, name in links:
-            by_rid.setdefault(rid, []).append({"id": pid, "name": name})
+        for rid, pid, name, *values in links:
+            item = {"id": pid, "name": name}
+            item.update((c, bool(v)) for c, v in zip(RECIPIENT_PAGE_FLAGS, values))
+            by_rid.setdefault(rid, []).append(item)
         for r in recs:
             r["pages"] = by_rid.get(r["id"], [])
         return recs

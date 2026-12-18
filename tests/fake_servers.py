@@ -69,6 +69,20 @@ class Handler(BaseHTTPRequestHandler):
             if p.startswith("/me?") and "name" not in p.split("fields=")[1].split("&")[0]:
                 return self.reply(200, {"id": "1566"})
             return self.reply(400, {"error": {"code": 100, "message": "requires the 'pages_read_engagement' permission"}})
+        # Page token thiếu quyền hộp thư: biết mình là page nào nhưng không đọc được hội thoại.
+        if "NOINBOX" in p:
+            if p.startswith("/me?"):
+                return self.reply(200, {"name": "Shop Mẫu", "id": "1566"})
+            if p.startswith("/1566/conversations"):
+                return self.reply(403, {"error": {"code": 200, "message":
+                                                  "(#200) Requires pages_messaging permission to manage the object"}})
+        # User token (token cá nhân) dán nhầm chỗ Page token: /me là một người, không có hộp thư.
+        if "USERTOKEN" in p:
+            if p.startswith("/me?"):
+                return self.reply(200, {"name": "Nguyễn Văn A", "id": "7777"})
+            if p.startswith("/7777/conversations"):
+                return self.reply(400, {"error": {"code": 100, "message":
+                                                  "(#100) Tried accessing nonexisting field (conversations) on node type (User)"}})
         if "TRANSIENT" in p:
             return self.reply(500, {"error": {"code": 2, "message": "Service temporarily unavailable"}})
         if "BADTOKEN" in p:
@@ -126,6 +140,16 @@ class Handler(BaseHTTPRequestHandler):
         Handler.posts.append((self.path, data))
         if "/botBAD/" in self.path:
             return self.reply(401, {"ok": False, "error_code": 401, "description": "Unauthorized"})
+        if self.path.endswith("/getMe"):
+            # Shape of the official sample (bot.zaloplatforms.com/docs/apis/getMe); DISPLAY adds display_name,
+            # ODD returns a result that is not an object.
+            if "ODD" in self.path:
+                return self.reply(200, {"ok": True, "result": "?"})
+            me = {"id": "1459232241454765289", "account_name": "bot.ShopMau", "account_type": "BASIC",
+                  "can_join_groups": False}
+            if "DISPLAY" in self.path:
+                me["display_name"] = "Bot Shop Mẫu"
+            return self.reply(200, {"ok": True, "result": me})
         if "/botMULTI/" in self.path and self.path.endswith("/getUpdates"):
             Handler.multi = getattr(Handler, "multi", 0) + 1
             seq = [

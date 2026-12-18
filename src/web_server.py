@@ -1,7 +1,7 @@
 """Máy chủ web cục bộ của giao diện: chỉ nghe 127.0.0.1, không bao giờ dùng lại cổng đang bị chiếm.
 
 Đường dẫn:
-- `/`, `/app.js`, `/style.css`: 3 file tĩnh theo danh sách cho phép (so khớp nguyên văn, không giải mã, không
+- `/`, `/app.js`, `/style.css`, `/favicon*.svg`: file tĩnh theo danh sách cho phép (so khớp nguyên văn, không giải mã, không
   ghép đường dẫn) → không thể đọc file nào khác. Không cần phiên (trang tự hỏi /api/state và báo khi hết phiên).
 - `/login?k=<nonce>`: đổi link dùng 1 lần lấy cookie phiên rồi chuyển về `/`.
 - `/huong-dan`: trang hướng dẫn (help_page.HELP_HTML) với CSP riêng theo mã băm của khối style/script nội tuyến.
@@ -28,13 +28,18 @@ MAX_BODY = 1024 * 1024
 DRAIN_LIMIT = 16 * MAX_BODY   # thân quá lớn nhưng dưới mức này thì đọc bỏ để trình duyệt nhận được lỗi 413
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
           "/app.js": ("app.js", "text/javascript; charset=utf-8"),
-          "/style.css": ("style.css", "text/css; charset=utf-8")}
+          "/style.css": ("style.css", "text/css; charset=utf-8"),
+          # icon lá cờ trên tab trình duyệt, cùng màu với icon khay (cam / đỏ / xám)
+          "/favicon.svg": ("favicon.svg", "image/svg+xml"),
+          "/favicon-unread.svg": ("favicon-unread.svg", "image/svg+xml"),
+          "/favicon-off.svg": ("favicon-off.svg", "image/svg+xml")}
 APP_CSP = "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; frame-ancestors 'none'"
 
 AUTH_TEXT = "Phiên đã hết. Mở lại từ icon lá cờ ở khay."
 FORBIDDEN_TEXT = "Yêu cầu bị chặn."
 LOGIN_FAILED_HTML = (
     '<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><title>Nhắc tin Fanpage</title>'
+    '<link rel="icon" href="/favicon.svg" type="image/svg+xml">'
     '<link rel="stylesheet" href="/style.css"></head><body><main class="gone"><h1>Link đã hết hạn</h1>'
     "<p>Mở lại từ icon lá cờ ở khay (góc phải dưới màn hình), chọn “Mở giao diện”.</p></main></body></html>"
 ).encode("utf-8")

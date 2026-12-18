@@ -112,6 +112,44 @@ class FriendlyTests(unittest.TestCase):
         for e in (perm, wrong_id):
             self.assertNotIn("http", core.friendly_error(e)[0])
 
+    def test_missing_permission_is_named(self):
+        # Facebook nói rõ thiếu quyền nào → câu báo nêu đúng tên quyền để quản lý biết bật quyền gì.
+        for message, perm in (("(#200) Requires pages_messaging permission to manage the object", "pages_messaging"),
+                              ("(#100) This endpoint requires the 'pages_read_engagement' permission",
+                               "pages_read_engagement"),
+                              ("(#10) Requires read_insights permission", "read_insights")):
+            text, sec = core.friendly_error(core.FbError(200, message))
+            self.assertEqual(sec, core.HELP_PERMISSION)
+            self.assertIn(perm, text)
+            self.assertIn("thiếu quyền", text)
+        # Câu thật của Facebook kèm link "#reference-PAGES_ACCESS": phần trong link không phải tên quyền.
+        real = ("(#10) This endpoint requires the 'pages_read_engagement' permission or the 'Page Public Content "
+                "Access' feature. Refer to https://developers.facebook.com/docs/apps/review/login-permissions"
+                "#manage-pages and https://developers.facebook.com/docs/apps/review/feature#reference-PAGES_ACCESS "
+                "for details.")
+        text, _ = core.friendly_error(core.FbError(10, real))
+        self.assertIn("pages_read_engagement", text)
+        self.assertNotIn("pages_access", text.lower())
+        text, _ = core.friendly_error(core.FbError(10, "(#10) Permission denied"))
+        self.assertEqual(text, "Token còn thiếu quyền. Cần thêm quyền rồi tạo token mới.")
+
+    def test_user_token_is_recognised(self):
+        e = core.FbError(100, "(#100) Tried accessing nonexisting field (conversations) on node type (User)")
+        text, sec = core.friendly_error(e)
+        self.assertIn("token cá nhân", text)
+        self.assertIn("Page Token", text)
+        self.assertEqual(sec, core.HELP_PERMISSION)
+        e = core.FbError(298, "(#298) Reading mailbox messages requires the extended permission read_mailbox")
+        self.assertIn("token cá nhân", core.friendly_error(e)[0])
+
+    def test_malformed_token_says_copy_again(self):
+        for msg in ("Malformed access token ***", "Invalid OAuth access token - Cannot parse access token"):
+            text, sec = core.friendly_error(core.FbError(190, msg))
+            self.assertIn("Chép lại", text)
+            self.assertEqual(sec, core.HELP_TOKEN)
+        text, _ = core.friendly_error(core.FbError(190, "Error validating access token: Session has expired"))
+        self.assertEqual(text, "Token Facebook không còn dùng được. Cần lấy token mới.")
+
     def test_help_sections_exist(self):
         for sec in (core.HELP_TOKEN, core.HELP_PERMISSION, core.HELP_PAGE_ID,
                     core.HELP_ZALO, core.HELP_NETWORK, core.HELP_LIMIT):

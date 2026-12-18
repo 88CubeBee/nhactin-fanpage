@@ -515,6 +515,22 @@ def zalo_send(token, chat_id, text):
     return _zalo_call(token, "sendMessage", {"chat_id": chat_id, "text": text[:2000]})
 
 
+ZALO_GET_ME_TIMEOUT = 10
+# getMe docs (bot.zaloplatforms.com/docs/apis/getMe) show result = {id, account_name, account_type,
+# can_join_groups}; display_name/name are read first/last in case Zalo adds a friendlier field.
+_BOT_NAME_FIELDS = ("display_name", "account_name", "name")
+
+
+def zalo_get_me(token):
+    """Bot Zalo này là ai: {"id", "name"} (chữ, có thể rỗng). Lỗi Zalo/mạng → ZaloError/NetError (đã che token)."""
+    result = _zalo_call(token, "getMe", {}, timeout=ZALO_GET_ME_TIMEOUT)
+    info = result if isinstance(result, dict) else {}
+    name = next((v.strip() for v in (info.get(k) for k in _BOT_NAME_FIELDS) if isinstance(v, str) and v.strip()), "")
+    bot_id = info.get("id")
+    return {"id": str(bot_id) if isinstance(bot_id, (str, int)) and not isinstance(bot_id, bool) else "",
+            "name": name[:100]}
+
+
 def recipient_label(cfg, cid):
     name = ((cfg.get("zalo_labels") or {}).get(cid) or "").strip()
     return name or f"(chưa đặt tên) …{cid[-6:]}"
@@ -575,6 +591,12 @@ HELP_TOKEN, HELP_PERMISSION, HELP_PAGE_ID, HELP_ZALO, HELP_NETWORK, HELP_LIMIT =
     "Mục 1", "Mục 2", "Mục 3", "Mục 4", "Mục 5", "Mục 6")
 
 
+# Tên quyền Facebook nằm trong câu báo lỗi (vd "Requires pages_messaging permission"). Tên quyền luôn viết
+# thường; link tham khảo kèm theo (vd "...#reference-PAGES_ACCESS") bị bỏ trước khi tìm, kẻo nhận nhầm là quyền.
+_PERM_RE = re.compile(r"\b(pages_[a-z_]+|read_insights)\b")
+_URL_RE = re.compile(r"https?://\S+")
+
+
 def friendly_error(e):
     """Đổi lỗi kỹ thuật thành (câu ngắn tiếng Việt, mục hướng dẫn hoặc None)."""
     if isinstance(e, NetError):
@@ -583,11 +605,25 @@ def friendly_error(e):
         return "Không gửi được Zalo. Kiểm tra Token bot Zalo và Chat ID.", HELP_ZALO
     if isinstance(e, FbError):
         text = str(e).lower()
+        if e.code == 190 and ("malformed" in text or "cannot parse" in text):
+            # Token dán thiếu/thừa ký tự (thường do bôi đen tay một phần ô token).
+            return ("Token dán vào bị thiếu hoặc sai ký tự. Chép lại bằng nút sao chép cạnh ô token rồi dán."
+                    ), HELP_TOKEN
         if e.code in (190, 102):
             return "Token Facebook không còn dùng được. Cần lấy token mới.", HELP_TOKEN
         if e.is_rate_limit:
             return "Facebook tạm giới hạn số lần kiểm tra. App tự kiểm tra thưa hơn.", HELP_LIMIT
-        if "pages_read_engagement" in text or e.code in (10, 200):
+        if "node type (user)" in text or e.code == 298 or "read_mailbox" in text:
+            # read_mailbox (#298): đọc hộp thư bằng token người dùng – Facebook không cấp quyền này cho page.
+            # /me là một người: dán nhầm token cá nhân (User Token) thay cho token của page.
+            return ("Đây là token cá nhân, không phải Page Token. Lấy Page Token ở mục Cài đặt API Messenger "
+                    "(bấm Tạo cạnh tên page)."), HELP_PERMISSION
+        perms = sorted(set(_PERM_RE.findall(_URL_RE.sub(" ", str(e)))))
+        if perms:
+            # Ứng dụng thường đã có quyền; token mới tạo mới là thứ chưa mang quyền đó cho page này.
+            return (f"Token còn thiếu quyền {', '.join(perms)}. Tạo lại token: ở bước Kết nối để tick đủ quyền "
+                    "và chọn đúng page.", HELP_PERMISSION)
+        if e.code in (10, 200):
             return "Token còn thiếu quyền. Cần thêm quyền rồi tạo token mới.", HELP_PERMISSION
         if e.code == 100:
             return "Page ID không đúng hoặc token không thuộc page này.", HELP_PAGE_ID

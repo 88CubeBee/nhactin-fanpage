@@ -26,7 +26,12 @@ TOK_GOOD2 = "GOOD" + "c" * 30
 TOK_NOINS = "GOODNOINSIGHTS" + "b" * 20
 TOK_OTHER = "x" * 30
 ZALO_TOK = "z" * 25
-SECRETS = (TOK_GOOD, TOK_GOOD2, TOK_NOINS, TOK_OTHER, ZALO_TOK)
+BOT_SECRET = "s" * 30
+BOT_TOK = "123456789:" + BOT_SECRET                 # fake getMe answers account_name only
+BOT_DISPLAY_SECRET = "DISPLAY" + "d" * 20
+BOT_DISPLAY_TOK = "987654321:" + BOT_DISPLAY_SECRET  # fake getMe also answers display_name
+SECRETS = (TOK_GOOD, TOK_GOOD2, TOK_NOINS, TOK_OTHER, ZALO_TOK, BOT_SECRET, BOT_DISPLAY_SECRET)
+NO_BOT = {"set": False, "id_hint": "", "name": ""}
 
 TOPICS_SUMMARY = {"periods": [{"start": "2026-12-14", "total": 5, "topics": [{"topic": "Giá", "count": 3}],
                                "khac": 1}], "note": "Facebook không cho đọc nội dung tin của page này"}
@@ -223,6 +228,25 @@ class PageTests(ApiCase):
         status, body = self.call("POST", "/api/pages/check-token", {"token": "  "})
         self.assertEqual(status, 400)
 
+    def test_check_token_names_missing_permission_and_logs_facebook_reason(self):
+        token = "NOINBOX" + "d" * 25
+        status, body = self.call("POST", "/api/pages/check-token", {"token": token})
+        self.assertEqual(status, 200)
+        self.assertEqual(body["fb_page_id"], "1566")
+        self.assertIs(body["can_read_inbox"], False)
+        self.assertTrue(any("pages_messaging" in p for p in body["problems"]), body["problems"])
+        # Câu gốc của Facebook vào Nhật ký (để quản lý xem), không bao giờ kèm token.
+        details = [d for _, d in self.h.log.calls if d and "pages_messaging" in d]
+        self.assertTrue(details, self.h.log.dump())
+        self.assertNotIn(token, self.h.log.dump())
+
+    def test_check_token_user_token_says_use_page_token(self):
+        token = "USERTOKEN" + "e" * 25
+        status, body = self.call("POST", "/api/pages/check-token", {"token": token})
+        self.assertEqual(status, 200)
+        self.assertTrue(any("Page Token" in p for p in body["problems"]), body["problems"])
+        self.assertNotIn(token, self.h.log.dump())
+
     def test_check_token_existing_page_is_a_problem(self):
         self.add_page()
         status, body = self.call("POST", "/api/pages/check-token", {"token": TOK_GOOD2})
@@ -390,7 +414,8 @@ class RecipientTests(ApiCase):
         self.assertEqual((status, body["code"]), (409, "exists"))
         pid = self.add_page(recipient_ids=[rid])
         status, body = self.call("GET", "/api/recipients")
-        self.assertEqual(body[0]["pages"], [{"id": pid, "name": "Shop Mẫu"}])
+        self.assertEqual(body[0]["pages"], [{"id": pid, "name": "Shop Mẫu", "enabled": True,
+                                             "notify_when_cleared": True, "topics_enabled": False}])
         v = body[0]["version"]
         status, body = self.call("PUT", f"/api/recipients/{rid}", {"version": v, "label": "Nhóm Sale"})
         self.assertEqual((status, body["label"]), (200, "Nhóm Sale"))
@@ -499,6 +524,139 @@ class TemplateTopicLogTests(ApiCase):
         self.assertEqual([r["text"] for r in body], ["Dòng của page"])
         self.assertEqual(self.call("GET", f"/api/log?after={last}")[1], [])
         self.assertEqual(self.call("GET", "/api/log?after=x")[0], 400)
+
+
+class ZaloBotTests(ApiCase):
+    def getme_calls(self):
+        return [p for p, _ in fake_servers.Handler.posts if p.endswith("/getMe")]
+
+    def test_settings_show_bot_identity_without_secret(self):
+        status, body = self.call("GET", "/api/settings")
+        self.assertEqual(body["zalo_bot"], NO_BOT)
+        status, body = self.call("PUT", "/api/settings", {"version": self.settings_version(), "zalo_token": BOT_TOK})
+        self.assertEqual(status, 200)
+        self.assertEqual(body["zalo_bot"], {"set": True, "id_hint": "…6789", "name": "bot.ShopMau"})
+        self.assertEqual(self.store.get_settings()["zalo_bot_name"], "bot.ShopMau")
+        self.assertEqual(len(self.getme_calls()), 1)
+        self.assertEqual(self.call("GET", "/api/settings")[1]["zalo_bot"]["name"], "bot.ShopMau")
+        # same token again: no new getMe call
+        status, body = self.call("PUT", "/api/settings", {"version": body["version"], "zalo_token": BOT_TOK})
+        self.assertEqual(len(self.getme_calls()), 1)
+        status, body = self.call("PUT", "/api/settings", {"version": body["version"], "zalo_token": ""})
+        self.assertEqual(body["zalo_bot"], NO_BOT)
+        self.assertEqual(self.store.get_settings()["zalo_bot_name"], "")
+
+    def test_bad_bot_token_saves_and_clears_old_name(self):
+        status, body = self.call("PUT", "/api/settings", {"version": self.settings_version(), "zalo_token": BOT_TOK})
+        self.assertEqual(body["zalo_bot"]["name"], "bot.ShopMau")
+        status, body = self.call("PUT", "/api/settings", {"version": body["version"], "zalo_token": "BAD"})
+        self.assertEqual(status, 200)
+        self.assertEqual(self.store.get_settings()["zalo_token"], "BAD")
+        self.assertEqual(body["zalo_bot"], {"set": True, "id_hint": "", "name": ""})
+
+    def test_id_hint_only_from_numeric_prefix(self):
+        for token, hint in ((BOT_TOK, "…6789"), ("42:" + BOT_SECRET, "…42"), (ZALO_TOK, ""),
+                            ("abc1234:" + BOT_SECRET, ""), (":" + BOT_SECRET, ""), ("١٢٣٤٥:" + BOT_SECRET, "")):
+            out = web_api.public_settings({"zalo_token": token, "zalo_bot_name": "Bot"})
+            self.assertEqual(out["zalo_bot"], {"set": True, "id_hint": hint, "name": "Bot"}, token)
+            self.assertNotIn(BOT_SECRET, json.dumps(out, ensure_ascii=False))
+        self.assertEqual(web_api.public_settings({"zalo_bot_name": "Old"})["zalo_bot"], NO_BOT)
+
+    def test_check_route(self):
+        status, body = self.call("POST", "/api/zalo/check")
+        self.assertEqual((status, body), (200, {"ok": False, "name": "", "id_hint": "",
+                                                "error": web_api.NO_ZALO_TOKEN}))
+        self.store.update_settings({"zalo_token": BOT_DISPLAY_TOK}, 1)
+        status, body = self.call("POST", "/api/zalo/check")
+        self.assertEqual((status, body), (200, {"ok": True, "name": "Bot Shop Mẫu", "id_hint": "…4321"}))
+        self.assertEqual(self.store.get_settings()["zalo_bot_name"], "Bot Shop Mẫu")
+        self.assertEqual(self.store.get_settings()["settings_version"], "2")  # internal write: tabs never go stale
+        self.store.update_settings({"zalo_token": "BAD"}, 2)
+        status, body = self.call("POST", "/api/zalo/check")
+        self.assertEqual(status, 200)
+        self.assertIs(body["ok"], False)
+        self.assertEqual((body["name"], body["id_hint"]), ("", ""))
+        self.assertIn("Token bot Zalo", body["error"])
+        self.assertEqual(self.store.get_settings()["zalo_bot_name"], "Bot Shop Mẫu")  # a failed check keeps the cache
+
+    def test_check_route_needs_write_headers(self):
+        self.h.login()
+        status, _, _ = self.h.raw("POST", "/api/zalo/check", b"", {"Cookie": self.h.cookie})
+        self.assertEqual(status, 403)
+        self.assertEqual(self.getme_calls(), [])
+        self.assertEqual(self.call("GET", "/api/zalo/check")[0], 405)
+
+    def test_get_me_parsing(self):
+        self.assertEqual(core.zalo_get_me(BOT_TOK), {"id": "1459232241454765289", "name": "bot.ShopMau"})
+        self.assertEqual(core.zalo_get_me(BOT_DISPLAY_TOK)["name"], "Bot Shop Mẫu")
+        self.assertEqual(core.zalo_get_me("555:ODD" + "o" * 20), {"id": "", "name": ""})
+        with self.assertRaises(core.ZaloError) as ctx:
+            core.zalo_get_me("BAD")
+        self.assertNotIn("BAD/", str(ctx.exception))
+
+
+class SampleMessageTests(ApiCase):
+    def setUp(self):
+        super().setUp()
+        self.station = "Quầy 7"
+        self.store.update_settings({"station_name": self.station}, self.settings_version())
+
+    def test_preview_with_page(self):
+        pid = self.add_page(name="Quán Hai")
+        status, body = self.call("POST", "/api/templates/preview", {"tpl": "{page}|{tram}|{may}|{khach}",
+                                                                     "page_id": pid})
+        self.assertEqual(status, 200)
+        self.assertEqual(body["text"], f"Quán Hai|{self.station}|{core.pc_name()}|2")
+        status, body = self.call("POST", "/api/templates/preview", {"tpl": "", "key": "tpl_remind", "page_id": pid})
+        self.assertIn("Quán Hai", body["text"])
+        status, body = self.call("POST", "/api/templates/preview", {"tpl": "{page}|{tram}"})
+        self.assertEqual(body["text"], "Shop ABC|Quầy 1")  # no page_id: old sample behaviour
+        status, body = self.call("POST", "/api/templates/preview", {"tpl": "{page}", "page_id": 999})
+        self.assertEqual((status, body["code"]), (404, "not_found"))
+        for bad in ("1", True, 1.5):
+            self.assertEqual(self.call("POST", "/api/templates/preview", {"tpl": "x", "page_id": bad})[0], 400, bad)
+        self.assertEqual(self.call("POST", "/api/templates/preview", {"tpl": "{page}", "page_id": None})[1]["text"],
+                         "Shop ABC")
+
+    def test_samples_without_pages(self):
+        status, body = self.call("GET", "/api/messages/samples")
+        self.assertEqual(status, 200)
+        self.assertEqual(set(body), {"on", "off", "exit", "update", "error", "rate_limited"})
+        for key in ("on", "off", "exit"):
+            self.assertIn("Shop ABC", body[key])
+            self.assertIn(f"🏠 Trạm: {self.station}", body[key])
+        self.assertIn("1.0.1 → 2.0.0", body["update"])
+        self.assertIn("Shop ABC", body["error"])
+        self.assertIn("Token Facebook không còn dùng được", body["error"])
+        self.assertIn("30 phút", body["rate_limited"])
+
+    def test_samples_use_enabled_pages_then_all(self):
+        a = self.add_page(name="Shop A")
+        b = self.add_page(fb_page_id="2002", token=TOK_GOOD2, name="Shop B")
+        self.store.set_page_enabled(b, False)
+        body = self.call("GET", "/api/messages/samples")[1]
+        self.assertIn("Shop A (mỗi 10 phút)", body["on"])
+        self.assertNotIn("Shop B", body["on"])
+        self.store.set_page_enabled(a, False)
+        body = self.call("GET", "/api/messages/samples")[1]
+        self.assertIn("Shop A", body["off"])
+        self.assertIn("Shop B", body["off"])
+        self.assertNotIn("report", body)
+
+    def test_samples_for_one_page_include_report(self):
+        pid = self.add_page(name="Shop A")
+        self.add_page(fb_page_id="2002", token=TOK_GOOD2, name="Shop B")
+        self.topic_jobs.weekly_report_text = lambda store, page, week: f"📊 {page['name']} | {week}"
+        status, body = self.call("GET", f"/api/messages/samples?page_id={pid}")
+        self.assertEqual(status, 200)
+        self.assertEqual(set(body), {"on", "off", "exit", "update", "error", "rate_limited", "report"})
+        self.assertNotIn("Shop B", body["on"])
+        today = web_api._today()
+        last_monday = today - web_api.timedelta(days=today.weekday() + 7)
+        self.assertEqual(body["report"], f"📊 Shop A | {last_monday.isoformat()}")
+        self.assertEqual(self.call("GET", "/api/messages/samples?page_id=999")[0], 404)
+        self.assertEqual(self.call("GET", "/api/messages/samples?page_id=x")[0], 400)
+        self.assertEqual(self.call("POST", "/api/messages/samples")[0], 405)
 
 
 class SerializerTests(unittest.TestCase):

@@ -13,6 +13,7 @@ import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 
+import app_notices
 import core
 from store import ExistsError, StaleError
 
@@ -31,6 +32,12 @@ EXISTS_RECIPIENT = "Nơi nhận này đã có trong danh sách"
 NO_ZALO_TOKEN = "Chưa có token bot Zalo. Nhập ở mục Cài đặt."
 NET_TEXT = "Không có mạng hoặc không vào được Facebook/Zalo. Thử lại sau."
 INTERNAL_TEXT = "Có lỗi không lường trước. Thử lại sau."
+BOT_BAD_TEXT = "Token bot Zalo không dùng được. Kiểm tra lại token."
+# Tin mẫu (GET /api/messages/samples): chỉ để xem trước, không gửi đi.
+SAMPLE_OLD_VERSION = "1.0.1"
+SAMPLE_TOKEN_REASON = "Token Facebook không còn dùng được. Cần lấy token mới."
+SAMPLE_RATE_LIMIT_MIN = 30
+SAMPLE_INTERVAL_MIN = 10
 
 STATE_PAGE_KEYS = ("id", "name", "enabled", "status", "status_text", "khach", "luot", "next_run", "checked_at")
 PUBLIC_PAGE_KEYS = ("id", "fb_page_id", "name", "enabled", "interval_min", "gop_phut", "work_hours_only",
@@ -84,11 +91,23 @@ def public_page(page):
     return out
 
 
+def bot_id_hint(token):
+    """"…" + 4 số cuối của mã bot (phần số đứng trước ":" trong token bot Zalo). Token không đúng dạng → "":
+    không bao giờ lấy gợi ý từ phần bí mật sau dấu ":"."""
+    prefix, sep, _ = (token or "").strip().partition(":")
+    if not sep or not (prefix.isascii() and prefix.isdigit()):
+        return ""
+    return "…" + prefix[-4:]
+
+
 def public_settings(settings):
     out = {k: settings.get(k, "") for k in SETTING_TEXT_KEYS}
     for k in SETTING_BOOL_KEYS:
         out[k] = settings.get(k, "0") == "1"
     out["zalo_token"] = _secret(settings.get("zalo_token"))
+    token = (settings.get("zalo_token") or "").strip()
+    out["zalo_bot"] = {"set": bool(token), "id_hint": bot_id_hint(token),
+                       "name": settings.get("zalo_bot_name", "") if token else ""}
     try:
         out["version"] = int(settings.get("settings_version") or 1)
     except ValueError:
@@ -229,9 +248,12 @@ def _quietly(svc, what, fn, *args):
 
 # ------------------------------------------------------------------ trạng thái + cài đặt chung
 
+def _station(svc):
+    return svc.store.get_settings().get("station_name") or core.pc_name()
+
+
 def h_state(svc, req):
-    settings = svc.store.get_settings()
-    return {"app": {"version": svc.version, "station": settings.get("station_name") or core.pc_name(),
+    return {"app": {"version": svc.version, "station": _station(svc),
                     "banners": [str(b) for b in svc.banners]},
             "pages": [{k: row.get(k) for k in STATE_PAGE_KEYS} for row in svc.runner.states()],
             "tray_state": svc.runner.tray_state()}
@@ -275,9 +297,39 @@ def h_settings_put(svc, req):
             svc.store.update_settings({"autostart_windows": not auto}, new_version)
             raise ApiError(500, "autostart", "Không đặt được tự mở cùng Windows.") from None
     if "zalo_token" in changes and changes["zalo_token"] != before.get("zalo_token", ""):
+        # Tên bot cũ không còn đúng với token mới: xoá trước, rồi hỏi Zalo tên bot mới (lỗi chỉ ghi nhật ký).
+        _quietly(svc, "xoá tên bot Zalo cũ", svc.store.set_internal_setting, "zalo_bot_name", "")
+        if changes["zalo_token"]:
+            _quietly(svc, "lấy tên bot Zalo", _check_bot, svc, changes["zalo_token"])
         # Page đang chờ token bot Zalo được bật ngay, không phải đợi lần thử lại kế tiếp.
         _quietly(svc, "bật lại các page", svc.runner.reload_all)
     return _settings_out(svc)
+
+
+def _check_bot(svc, token):
+    """Hỏi Zalo getMe bằng token bot; thành công → lưu tên bot (khoá nội bộ). Lỗi Zalo/mạng không ném ra ngoài.
+
+    Trả về {"ok", "name", "id_hint"} (+ "error" khi không được). Token không bao giờ có trong kết quả/nhật ký:
+    core._zalo_call đã che token trong lỗi Zalo; lỗi mạng không chứa URL.
+    """
+    out = {"ok": False, "name": "", "id_hint": bot_id_hint(token)}
+    try:
+        me = core.zalo_get_me(token)
+    except core.ZaloError as e:
+        svc.log(BOT_BAD_TEXT, detail=f"Kiểm tra bot Zalo: {e}", level="warn")
+        return dict(out, error=BOT_BAD_TEXT)
+    except core.NetError as e:
+        svc.log(NET_TEXT, detail=f"Kiểm tra bot Zalo: {e}", level="warn")
+        return dict(out, error=NET_TEXT)
+    svc.store.set_internal_setting("zalo_bot_name", me["name"])
+    return dict(out, ok=True, name=me["name"])
+
+
+def h_zalo_check(svc, req):
+    token = (svc.store.get_settings().get("zalo_token") or "").strip()
+    if not token:
+        return {"ok": False, "name": "", "id_hint": "", "error": NO_ZALO_TOKEN}
+    return _check_bot(svc, token)
 
 
 # ------------------------------------------------------------------ pages
@@ -299,13 +351,20 @@ def _fb_problem(e):
     return core.friendly_error(e)[0]
 
 
+def _token_problem(svc, e):
+    """Câu ngắn cho người dùng + ghi câu gốc của Facebook vào Nhật ký (fb_get đã che token) để quản lý xem."""
+    text = _fb_problem(e)
+    svc.log(f"Kiểm tra token page: {text}", detail=f"Facebook #{e.code}: {e}", level="warn")
+    return text
+
+
 def _inspect_token(svc, token, insights=True):
     """Hỏi Facebook token thuộc page nào, đọc được hộp thư/thống kê không. NetError để dispatch trả 502."""
     empty = {"fb_page_id": "", "name": "", "can_read_inbox": False, "can_read_insights": False}
     try:
         fb_id, name = core.fetch_page_from_token(token)
     except core.FbError as e:
-        return dict(empty, problems=[_fb_problem(e)])
+        return dict(empty, problems=[_token_problem(svc, e)])
     if not fb_id:
         return dict(empty, problems=["Token này không thuộc page nào. Cần token của page."])
     problems, inbox = [], True
@@ -313,7 +372,7 @@ def _inspect_token(svc, token, insights=True):
         name = core.verify_page(fb_id, token) or name or fb_id
     except core.FbError as e:
         inbox = False
-        problems.append(_fb_problem(e))
+        problems.append(_token_problem(svc, e))
         name = name or fb_id
     can_insights = False
     if insights:
@@ -612,7 +671,40 @@ def h_preview(svc, req):
     key = data.get("key")
     if not tpl.strip() and key in core.DEFAULT_TEMPLATES:
         tpl = core.DEFAULT_TEMPLATES[key]
-    return {"text": core.render(tpl, core.SAMPLE_VALUES), "unknown_vars": core.unknown_vars(tpl)}
+    values = core.SAMPLE_VALUES
+    page_id = data.get("page_id")
+    if page_id is not None:
+        if not _is_int(page_id):
+            raise _bad("Page không hợp lệ.")
+        # Xem trước theo page thật: tên page, tên trạm, tên máy thật; các số khác vẫn là số mẫu.
+        values = dict(values, page=_page_or_404(svc, page_id)["name"], tram=_station(svc), may=core.pc_name())
+    return {"text": core.render(tpl, values), "unknown_vars": core.unknown_vars(tpl)}
+
+
+def _last_week_monday():
+    today = _today()
+    return today - timedelta(days=today.weekday() + 7)
+
+
+def h_message_samples(svc, req):
+    """Các tin trạng thái/lỗi mẫu dựng bằng đúng hàm soạn tin thật (chỉ đọc, không gửi)."""
+    page_id = _query_int(req, "page_id")
+    if page_id is not None:
+        pages = [_page_or_404(svc, page_id)]
+    else:
+        all_pages = svc.store.list_pages()
+        pages = [p for p in all_pages if p["enabled"]] or all_pages
+    pairs = [(p["name"], p["interval_min"]) for p in pages] or [(core.SAMPLE_VALUES["page"], SAMPLE_INTERVAL_MIN)]
+    names = [name for name, _ in pairs]
+    station = _station(svc)
+    out = {kind: app_notices.status_message(kind, pairs, station) for kind in ("on", "off", "exit")}
+    out["update"] = app_notices.update_message(names, SAMPLE_OLD_VERSION, svc.version)
+    out["error"] = core.msg_token_bad(names[0], SAMPLE_TOKEN_REASON)
+    out["rate_limited"] = core.msg_rate_limited(names[0], SAMPLE_RATE_LIMIT_MIN)
+    if page_id is not None:
+        import topic_jobs
+        out["report"] = topic_jobs.weekly_report_text(svc.store, pages[0], _last_week_monday().isoformat())
+    return out
 
 
 def h_log(svc, req):
@@ -656,7 +748,9 @@ ROUTES = [(m, re.compile(p), fn) for m, p, fn in (
     ("POST", rf"/api/recipients/{_ID}/test", h_recipient_test),
     ("POST", r"/api/zalo/listen", h_listen_start),
     ("GET", r"/api/zalo/listen", h_listen_status),
+    ("POST", r"/api/zalo/check", h_zalo_check),
     ("POST", r"/api/templates/preview", h_preview),
+    ("GET", r"/api/messages/samples", h_message_samples),
     ("GET", r"/api/log", h_log),
     ("POST", r"/api/app/quit", h_quit),
 )]
