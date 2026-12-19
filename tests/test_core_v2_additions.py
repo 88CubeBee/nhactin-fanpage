@@ -29,7 +29,7 @@ def day_start_utc(day):
 
 class VersionAndDirTests(unittest.TestCase):
     def test_app_version(self):
-        self.assertEqual(core.APP_VERSION, "2.0.0")
+        self.assertEqual(core.APP_VERSION, "2.1.0")
 
     def test_config_dir_honours_env(self):
         self.assertEqual(core.config_dir(), os.environ["NHACTIN_DATA_DIR"])
@@ -81,7 +81,7 @@ class MessageTests(unittest.TestCase):
         params = list(inspect.signature(core.msg_app_on).parameters)
         self.assertEqual(params, ["page_name", "remind_min", "version", "resumed"])
         text = core.msg_app_on("P", 10, "2.0.0")
-        self.assertNotIn("Trạm", text)
+        self.assertNotIn("\n— ", text)
         self.assertNotIn("2.0.0", text)          # bản chỉ hiện trong tin cập nhật
         self.assertIn("mỗi 10 phút", text)
 

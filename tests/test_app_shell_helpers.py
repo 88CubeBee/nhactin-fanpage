@@ -248,7 +248,7 @@ class HelpPageTests(unittest.TestCase):
             self.assertIn(f'id="b{i}"', HELP_HTML)
 
     def test_describes_version_2(self):
-        for words in ("Mở giao diện", "Thoát hẳn", "Thêm page", "Tên trạm", "khách mới",
+        for words in ("Mở giao diện", "Thoát hẳn", "Thêm page", "Tên hiển thị", "khách mới",
                       "Khách hay hỏi gì", "0 giờ", "1.x"):
             self.assertIn(words, HELP_HTML)
 

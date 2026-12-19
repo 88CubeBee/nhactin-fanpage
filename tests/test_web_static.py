@@ -99,10 +99,20 @@ class StaticUiTests(unittest.TestCase):
     def test_recipients_show_bot_pages_and_message_kinds(self):
         js = read("app.js")
         for text in ("Bot gửi tin", "Nhận tin của", "Nhắc tin chưa đọc", "Báo cáo tuần", "Bật/tắt/thoát app",
-                     "Mã chat", "Bắt đầu tìm", "/api/zalo/check", "đang nhận", "+ Thêm nơi nhận mới"):
+                     "Mã chat", "Bắt đầu tìm", "đang nhận", "+ Thêm nơi nhận mới"):
             self.assertIn(text, js, text)
         self.assertNotIn("Chat ID", js)
         self.assertNotIn("selectedRecipient", js)
+
+    def test_many_bots_each_listen_and_send_with_their_own_bot(self):
+        js = read("app.js")
+        for text in ('"/api/bots"', "/api/bots/${bot.id}/check", "+ Thêm bot", "Đổi token", "Đổi tên",
+                     "bot_id: bot.id", "bot_id: b.id", "groupByBot", "previewBot", "carry_over_until",
+                     "Nhắc cả tin chưa đọc từ hôm qua"):
+            self.assertIn(text, js, text)
+        # màn hình mới không còn ghi token bot qua cài đặt chung một-bot
+        self.assertNotIn("zalo_token", js)
+        self.assertNotIn("botOf(", js)
 
     def test_renamed_labels_and_safe_quit(self):
         js = read("app.js")
@@ -136,6 +146,22 @@ class StaticUiTests(unittest.TestCase):
                   "small", "muted", "ok", "error", "dirty-text", "spacer"}
         missing = sorted(c for c in used - exempt if not re.search(r"\." + re.escape(c) + r"\b", css))
         self.assertEqual(missing, [])
+
+    def test_confirmations_use_in_page_dialog_not_browser_confirm(self):
+        js = read("app.js")
+        code = re.sub(r"/\*.*?\*/|//[^\n]*", "", js, flags=re.S)  # bỏ chú thích
+        self.assertIsNone(re.search(r"\b(confirm|alert|prompt)\(", code))
+        self.assertIn("showModal()", js)
+        for needle in ("Xoá hẳn", "Thoát hẳn app?", "Tắt theo dõi"):
+            self.assertIn(needle, js)
+
+    def test_page_form_warns_when_work_start_hides_overnight_reminders(self):
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "web", "app.js")
+        with open(path, encoding="utf-8") as f:
+            js = f.read()
+        self.assertIn("start.value >= carryAt.value", js)
+        self.assertIn("tin tối qua sẽ không được nhắc", js)
+        self.assertIn("Chọn giờ cho mục “Tin chưa đọc từ tối qua”", js)
 
 
 if __name__ == "__main__":

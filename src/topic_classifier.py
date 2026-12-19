@@ -85,6 +85,26 @@ def strip_diacritics(word):
     return unicodedata.normalize("NFC", s.replace("đ", "d").replace("Đ", "D"))
 
 
+def covering_phrase(phrase, phrases):
+    """Cụm có dấu trong `phrases` đã tự khớp cách gõ không dấu `phrase`, hoặc None.
+
+    Chỉ áp dụng cho `phrase` ≥ 2 chữ, hoàn toàn không dấu (cùng quy tắc so khớp ở _Matcher._topics_at): khi đó
+    "khau phan" thừa vì "khẩu phần" đã khớp cả khách gõ không dấu. Cụm 1 chữ không bao giờ thừa ("gia" ≠ "giá").
+    """
+    words = phrase.split()
+    if len(words) < 2 or any(has_diacritics(w) for w in words):
+        return None
+    for other in phrases:
+        if other != phrase and [strip_diacritics(w) for w in other.split()] == words:
+            return other
+    return None
+
+
+def without_unaccented_twins(phrases):
+    """Bỏ các cụm không dấu đã có bản có dấu cùng nhóm (giữ thứ tự) – dùng khi hiển thị và xuất file."""
+    return [p for p in phrases if not covering_phrase(p, phrases)]
+
+
 def load_words_file(path):
     """Đọc file từ khoá: {tên nhóm: [cụm từ đã chuẩn hoá]} theo thứ tự trong file, gồm cả "_bỏ qua".
 

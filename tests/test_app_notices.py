@@ -1,4 +1,4 @@
-"""Tin bật/tắt/thoát/cập nhật của bản 2.0: gộp theo nơi nhận, dòng 🏠 Trạm, không có Máy/phiên bản."""
+"""Tin bật/tắt/thoát/cập nhật của bản 2.0: gộp theo nơi nhận, dòng ký tên "— <tên hiển thị>", không có Máy/phiên bản."""
 import os
 import shutil
 import sys
@@ -23,18 +23,18 @@ T0910 = datetime(2026, 12, 18, 9, 10, tzinfo=core.VN_TZ)
 class MessageTextTests(unittest.TestCase):
     def test_on_lists_each_page_with_its_interval_and_station(self):
         self.assertEqual(status_message("on", [("A", 10), ("B", 5)], "Quầy 1"),
-                         "▶️ BẮT ĐẦU theo dõi\n🔹 A (mỗi 10 phút)\n🔹 B (mỗi 5 phút)\n🏠 Trạm: Quầy 1")
+                         "▶️ BẮT ĐẦU theo dõi\n🔹 A (mỗi 10 phút)\n🔹 B (mỗi 5 phút)\n— Quầy 1")
 
     def test_off_and_exit(self):
         self.assertEqual(status_message("off", [("A", 10)], "Quầy 1"),
-                         "⏸️ ĐÃ TẮT theo dõi\n🔹 A\n⚠️ Sẽ KHÔNG còn nhắc tin chưa đọc\n🏠 Trạm: Quầy 1")
+                         "⏸️ ĐÃ TẮT theo dõi\n🔹 A\n⚠️ Sẽ KHÔNG còn nhắc tin chưa đọc\n— Quầy 1")
         self.assertEqual(status_message("exit", [("A", 10)], "Quầy 1"),
-                         "⏹️ APP ĐÃ THOÁT\n🔹 A\n⚠️ Sẽ KHÔNG còn nhắc tin chưa đọc\n🏠 Trạm: Quầy 1")
+                         "⏹️ APP ĐÃ THOÁT\n🔹 A\n⚠️ Sẽ KHÔNG còn nhắc tin chưa đọc\n— Quầy 1")
 
     def test_empty_station_has_no_station_line(self):
         for kind in ("on", "off", "exit"):
-            self.assertNotIn("Trạm", status_message(kind, [("A", 10)], ""))
-            self.assertNotIn("Trạm", status_message(kind, [("A", 10)], "   "))
+            self.assertNotIn("\n— ", status_message(kind, [("A", 10)], ""))
+            self.assertNotIn("\n— ", status_message(kind, [("A", 10)], "   "))
 
     def test_no_machine_or_version_text(self):
         for kind in ("on", "off", "exit"):
@@ -47,7 +47,7 @@ class MessageTextTests(unittest.TestCase):
         text = status_message("on", [("A", 10), ("B", 5)], "Quầy 1", resumed={"A": (3, T0910)})
         self.assertEqual(text, "▶️ BẮT ĐẦU theo dõi\n🔹 A (mỗi 10 phút)\n"
                                "🔸 A: đã nhắc 3 lần (từ 09:10), nhắc tiếp từ lần 4\n"
-                               "🔹 B (mỗi 5 phút)\n🏠 Trạm: Quầy 1")
+                               "🔹 B (mỗi 5 phút)\n— Quầy 1")
 
     def test_resumed_accepts_iso_text_or_no_time_and_ignores_zero(self):
         self.assertIn("🔸 A: đã nhắc 2 lần (từ 09:10), nhắc tiếp từ lần 3",
@@ -59,7 +59,7 @@ class MessageTextTests(unittest.TestCase):
     def test_update_message(self):
         text = update_message(["A"], "1.0.1", "2.0.0")
         self.assertEqual(text, "🔄 CẬP NHẬT\n🔹 A\n🔹 Bản 1.0.1 → 2.0.0, cài đặt giữ nguyên")
-        self.assertNotIn("Trạm", text)
+        self.assertNotIn("\n— ", text)
 
     def test_unknown_kind_rejected(self):
         with self.assertRaises(ValueError):
@@ -95,9 +95,9 @@ class SendGroupedTests(unittest.TestCase):
         self.assertTrue(all(tok == ZALO for tok, _, _ in self.sent))
         t = self.texts()
         self.assertEqual(t["chat-r1"],
-                         "⏹️ APP ĐÃ THOÁT\n🔹 A\n⚠️ Sẽ KHÔNG còn nhắc tin chưa đọc\n🏠 Trạm: Quầy 1")
+                         "⏹️ APP ĐÃ THOÁT\n🔹 A\n⚠️ Sẽ KHÔNG còn nhắc tin chưa đọc\n— Quầy 1")
         self.assertEqual(t["chat-r2"],
-                         "⏹️ APP ĐÃ THOÁT\n🔹 A\n🔹 B\n🔹 C\n⚠️ Sẽ KHÔNG còn nhắc tin chưa đọc\n🏠 Trạm: Quầy 1")
+                         "⏹️ APP ĐÃ THOÁT\n🔹 A\n🔹 B\n🔹 C\n⚠️ Sẽ KHÔNG còn nhắc tin chưa đọc\n— Quầy 1")
 
     def test_on_with_resumed_page(self):
         send_grouped(self.store, self.send_one, "on", [self.a, self.b], "Quầy 1", resumed={self.a: (3, T0910)})
@@ -113,7 +113,7 @@ class SendGroupedTests(unittest.TestCase):
         self.assertEqual(len(self.sent), 2)
         for _, _, text in self.sent:
             self.assertIn("1.0.1 → 2.0.0", text)
-            self.assertNotIn("Trạm", text)
+            self.assertNotIn("\n— ", text)
 
     def test_update_same_version_sends_nothing(self):
         errs = send_grouped(self.store, self.send_one, "update", [self.a], "Quầy 1", old="2.0.0", new="2.0.0")

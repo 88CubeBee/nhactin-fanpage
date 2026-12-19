@@ -496,6 +496,19 @@ class TemplateTopicLogTests(ApiCase):
         self.assertEqual(self.call("POST", "/api/topics/ignore", {"phrase": "ô tô"}), (200, {"ok": True}))
         self.assertEqual(self.store.unclassified(), [])
 
+    def test_unaccented_twin_is_hidden_refused_and_removed_with_its_accented_phrase(self):
+        # "khau phan" thừa: bộ lọc đã khớp khách gõ không dấu với "khẩu phần"
+        for phrase in ("khẩu phần", "khau phan", "gia"):
+            self.store.add_keyword("Combo", phrase)
+        self.store.add_keyword("Giá", "giá")
+        status, body = self.call("GET", "/api/topics/keywords")
+        self.assertIn({"topic": "Combo", "phrases": ["khẩu phần", "gia"]}, body["topics"])
+        status, body = self.call("POST", "/api/topics/keywords", {"topic": "Combo", "phrase": "Khau  Phan"})
+        self.assertEqual(status, 400)
+        self.assertIn("đã có “khẩu phần”", body["error"])
+        status, body = self.call("DELETE", "/api/topics/keywords", {"topic": "Combo", "phrase": "khẩu phần"})
+        self.assertEqual(self.store.topic_dictionary()["Combo"], ["gia"])
+
     def test_keywords_without_classifier_module(self):
         with mock.patch.dict(sys.modules, {"topic_classifier": None}):
             status, body = self.call("POST", "/api/topics/keywords", {"topic": "Giá", "phrase": "Bao Nhiêu Tiền"})
@@ -624,7 +637,7 @@ class SampleMessageTests(ApiCase):
         self.assertEqual(set(body), {"on", "off", "exit", "update", "error", "rate_limited"})
         for key in ("on", "off", "exit"):
             self.assertIn("Shop ABC", body[key])
-            self.assertIn(f"🏠 Trạm: {self.station}", body[key])
+            self.assertIn(f"— {self.station}", body[key])
         self.assertIn("1.0.1 → 2.0.0", body["update"])
         self.assertIn("Shop ABC", body["error"])
         self.assertIn("Token Facebook không còn dùng được", body["error"])

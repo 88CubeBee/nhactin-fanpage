@@ -27,7 +27,7 @@ NhacTinFanpage/
 
 ## Mục lục
 
-1. [Có gì mới ở bản 2.0](#có-gì-mới-ở-bản-20)
+1. [Có gì mới ở bản 2.1](#có-gì-mới-ở-bản-21) · [bản 2.0](#có-gì-mới-ở-bản-20)
 2. [Tính năng](#tính-năng)
 3. [Cách hoạt động](#cách-hoạt-động)
 4. [Người quản lý: chuẩn bị Facebook và Zalo](#người-quản-lý-chuẩn-bị-facebook-và-zalo)
@@ -35,7 +35,7 @@ NhacTinFanpage/
 6. [Các trang trên giao diện](#các-trang-trên-giao-diện)
 7. [Thống kê khách mới](#thống-kê-khách-mới)
 8. [Khách hay hỏi gì](#khách-hay-hỏi-gì)
-9. [Chuyển từ bản 1.x](#chuyển-từ-bản-1x)
+9. [Lên bản mới (từ 1.x hoặc 2.0)](#lên-bản-mới-từ-1x-hoặc-20)
 10. [Giới hạn cần biết](#giới-hạn-cần-biết)
 11. [Bảo mật](#bảo-mật)
 12. [Dữ liệu, nhật ký và xử lý sự cố](#dữ-liệu-nhật-ký-và-xử-lý-sự-cố)
@@ -44,13 +44,23 @@ NhacTinFanpage/
 
 ---
 
+## Có gì mới ở bản 2.1
+
+- **Nhiều bot Zalo.** Mỗi chi nhánh một bot riêng để danh sách nơi nhận không lẫn vào nhau. Nơi nhận thuộc bot đã tìm ra nó; mọi tin tới nơi đó do bot đó gửi.
+- **Nhắc cả tin chưa đọc từ tối qua** tới giờ bạn đặt (mặc định 10:00), tin nhắc ghi thêm "(N khách từ tối qua)".
+- **Trang Từ khoá gọn:** nhóm bên trái, cụm từ xếp A–Z chia cột bên phải; tìm có dấu hay không dấu đều ra; bấm × chỉ đưa vào **Chờ xoá**, bấm **Xác nhận xoá** mới xoá thật.
+- **Hỏi lại bằng hộp của app** (không còn hộp xám của trình duyệt) trước khi xoá, tắt, thoát hẳn.
+- **Bỏ chữ "Trạm":** dòng cuối tin bật/tắt/thoát chỉ là tên hiển thị bạn đặt, vd `— Giám thị`.
+- **Hướng dẫn ngắn, tách bạch**, có nút **← Về giao diện app**.
+- Lên từ 2.0 tự động, sao lưu `nhactin.db` trước khi chuyển. Chi tiết: [CHANGELOG.md](CHANGELOG.md).
+
 ## Có gì mới ở bản 2.0
 
 - **Nhiều fanpage trong một app.** Mỗi page có nơi nhận, chu kỳ nhắc, giờ làm, mẫu tin riêng; bật/tắt từng page.
 - **Giao diện web** thay cửa sổ cũ: mở từ icon lá cờ ở khay. Đóng trình duyệt app vẫn chạy.
 - **Thêm page chỉ cần dán token**: app tự hỏi Facebook token thuộc page nào. Không cần gõ Page ID.
 - **Nơi nhận chung**: danh sách người/nhóm Zalo dùng chung, mỗi page tick nơi nào nhận tin của nó.
-- **Tên trạm** thay dòng tên máy cũ. Tin bật/tắt/thoát kết thúc bằng `🏠 Trạm: <tên trạm>`. Mẫu tin dùng được biến `{tram}`.
+- **Tên hiển thị** (trước gọi là tên trạm) thay dòng tên máy cũ. Tin bật/tắt/thoát kết thúc bằng dòng ký tên `— <tên hiển thị>` (vd `— Giám thị`). Mẫu tin dùng được biến `{tram}`.
 - **Tin bật/tắt/thoát gộp**: một nơi nhận nhiều page chỉ nhận một tin liệt kê các page.
 - **Thống kê khách mới** mỗi page (tuần, tháng, trung bình, biểu đồ).
 - **Khách hay hỏi gì** (tuỳ chọn, mặc định tắt): đếm khách hỏi về giá, đặt bàn, giao hàng… bằng bộ từ khoá trên máy. Không dùng AI, không lưu câu của khách.
@@ -98,8 +108,8 @@ Hướng dẫn từng bước có hình chữ và tên nút tiếng Anh nằm tr
 ## Nhân viên: cài và dùng
 
 1. Giải nén zip vào chỗ cố định (ví dụ *Tài liệu*) → bấm đúp `NhacTinFanpage.exe`. Windows cảnh báo thì bấm *More info → Run anyway* (app chưa mua chữ ký số).
-2. Trình duyệt mở trang của app. Vào **Cài đặt**: dán **Token bot Zalo**, đặt **Tên trạm** (ví dụ `Quầy 1`), tick **Tự mở cùng Windows** → Lưu.
-3. Vào **Nơi nhận Zalo** → **Bắt đầu tìm** → trong 2 phút nhắn cho bot từ mỗi nơi muốn nhận (trong nhóm: gõ `@`, **chọn bot trong danh sách**, gõ thêm chữ rồi gửi) → đặt tên dễ nhớ → Thêm → **Gửi thử**.
+2. Trình duyệt mở trang của app. Vào **Cài đặt** → **Bot Zalo**: dán **Token bot Zalo** → **Lưu bot** (nhiều chi nhánh: **+ Thêm bot** cho mỗi bot). Đặt **Tên hiển thị cuối tin** (ví dụ `Giám thị`), tick **Tự mở cùng Windows** → Lưu.
+3. Vào **Nơi nhận Zalo** → ở nhóm của bot muốn dùng bấm **Bắt đầu tìm** → trong 2 phút nhắn cho đúng bot đó từ mỗi nơi muốn nhận (trong nhóm: gõ `@`, **chọn bot trong danh sách**, gõ thêm chữ rồi gửi) → đặt tên dễ nhớ → Thêm → **Gửi thử**.
 4. Về **Tổng quan** → **+ Thêm page** → dán Page Token → **Kiểm tra** → tick nơi nhận → **Thêm**. Làm lại cho từng page.
 5. Chỉnh Windows để máy **không tự ngủ** trong giờ làm (Settings → System → Power → Sleep: Never).
 
@@ -110,10 +120,10 @@ Mở lại giao diện về sau: chuột phải icon lá cờ → **Mở giao di
 | Trang | Dùng để |
 |---|---|
 | **Tổng quan** | Dòng tóm tắt (khách đang chờ, page có tin chưa đọc) + mỗi page một thẻ: tên, trạng thái, số khách chờ, lần kiểm tra tới, công tắc bật/tắt. Nút **+ Thêm page**. Nút **Thoát app** nằm ở cuối **Cài đặt**. |
-| **Trang của một page** | Đầu trang: trạng thái, công tắc Theo dõi, **Kiểm tra ngay**. Tab *Tổng quan* (khách chờ, khách mới, top chủ đề, nơi nhận), tab *Khách mới*, tab *Khách hay hỏi gì*, tab *Cài đặt page* (nơi nhận, chu kỳ nhắc, gộp tin nhắn liền nhau, giờ làm, báo khi đọc hết, mẫu tin chung hay riêng kèm xem trước tin Zalo thật, đổi token). |
-| **Nơi nhận Zalo** | Bot gửi tin + mỗi người/nhóm Zalo một thẻ: nhận tin của page nào, loại tin gì; đổi tên, **Gửi thử**, xoá. **Bắt đầu tìm** để thêm nơi mới. |
-| **Từ khoá** | Bộ từ khoá của "Khách hay hỏi gì": thêm/xoá cụm từ, xếp từ chưa phân loại vào nhóm hoặc bỏ qua, xuất/nhập file Excel (CSV). |
-| **Cài đặt** | Bot Zalo (token, tên bot, **Kiểm tra bot**), tên trạm, mẫu tin chung kèm xem trước, tin báo trạng thái app (xem ví dụ bật/tắt/thoát/cập nhật), tự mở cùng Windows, **Thoát app**. |
+| **Trang của một page** | Đầu trang: trạng thái, công tắc Theo dõi, **Kiểm tra ngay**. Tab *Tổng quan* (khách chờ, khách mới, top chủ đề, nơi nhận), tab *Khách mới*, tab *Khách hay hỏi gì*, tab *Cài đặt page* (nơi nhận chia theo bot, chu kỳ nhắc, gộp tin nhắn liền nhau, giờ làm, nhắc cả tin chưa đọc từ tối qua tới giờ đặt, báo khi đọc hết, mẫu tin chung hay riêng kèm xem trước tin Zalo thật, đổi token). |
+| **Nơi nhận Zalo** | Chia nhóm theo bot: mỗi bot một tiêu đề, các người/nhóm Zalo của bot đó (nhận tin của page nào, loại tin gì; đổi tên, **Gửi thử**, xoá) và nút **Bắt đầu tìm** riêng của bot. Nơi tìm được thuộc bot đã tìm ra nó; tin tới nơi đó luôn do bot đó gửi. |
+| **Từ khoá** | Bộ từ khoá của "Khách hay hỏi gì": nhóm bên trái, cụm từ A–Z chia cột bên phải, ô tìm (có dấu hay không đều ra); thêm nhiều cụm một lần bằng dấu phẩy; × đưa vào **Chờ xoá**, **Xác nhận xoá** mới xoá thật; xếp từ chưa phân loại vào nhóm hoặc bỏ qua; *Sửa hàng loạt* bằng file Excel (CSV). Chỉ cần viết cụm có dấu: khách gõ không dấu app vẫn khớp. |
+| **Cài đặt** | Danh sách bot Zalo (mỗi bot: tên, mã che, số nơi nhận, **Kiểm tra**, **Đổi token**, **Đổi tên**, **Xoá** khi hết nơi nhận) và **+ Thêm bot**, tên hiển thị cuối tin, mẫu tin chung kèm xem trước, tin báo trạng thái app (xem ví dụ bật/tắt/thoát/cập nhật), tự mở cùng Windows, **Thoát app**. |
 | **Nhật ký** | Những việc app vừa làm và lỗi (không có token). |
 | **Hướng dẫn** | Cùng nội dung với `HUONG_DAN.html`, mở được khi không có mạng. |
 
@@ -137,12 +147,12 @@ Có **mẫu chung** (ở *Cài đặt*) và mỗi page có thể dùng **mẫu r
 | `{gio}` / `{ngay}` | giờ `HH:MM` / ngày `dd/mm/yyyy` |
 | `{lan}` | nhắc lần thứ mấy trong đợt |
 | `{cho_tu}` / `{cho_phut}` | giờ tin chưa đọc cũ nhất / khách đã chờ bao nhiêu phút |
-| `{tram}` | tên trạm (đặt ở *Cài đặt*) |
+| `{tram}` | tên hiển thị (đặt ở *Cài đặt*) |
 | `{may}` | tên máy Windows chạy app |
 
 Biến gõ sai tên sẽ hiện nguyên chữ trong tin; khi lưu, app cảnh báo trước. Tin dài hơn 2000 ký tự (giới hạn của Zalo) bị cắt.
 
-Tin bật/tắt/thoát có dạng cố định, gộp theo nơi nhận, mỗi page một dòng (tin bật kèm chu kỳ nhắc của page), dòng cuối là `🏠 Trạm: …`.
+Tin bật/tắt/thoát có dạng cố định, gộp theo nơi nhận, mỗi page một dòng (tin bật kèm chu kỳ nhắc của page), dòng cuối là `— <tên hiển thị>`.
 
 ## Thống kê khách mới
 
@@ -165,18 +175,19 @@ Mặc định **tắt**. Bật riêng từng page (tab *Khách hay hỏi gì* �
 - Sáng thứ Hai, nơi nhận của page nhận **báo cáo tuần** trên Zalo: 5 nhóm được hỏi nhiều nhất.
 - Facebook không cho đọc nội dung tin (thiếu quyền) thì trang ghi rõ, phần nhắc tin vẫn chạy bình thường.
 
-## Chuyển từ bản 1.x
+## Lên bản mới (từ 1.x hoặc 2.0)
 
-- Mở bản 2.0 khi bản 1.x đang chạy: app hỏi **Thay bằng bản 2.0** → bản cũ tự tắt, bản mới chạy thay.
-- Lần đầu chạy, app tự chuyển **page, token, nơi nhận (kèm tên), mẫu tin, chu kỳ, giờ làm và "Nhắc lần N" đang dở** sang bản 2.0. Không phải nhập lại gì.
+- **Từ 2.0 lên 2.1:** chép đè file exe mới rồi mở. App tự chuyển bot đang dùng thành "bot 1", giữ mọi nơi nhận, và sao lưu `nhactin.db` thành `nhactin.db.bak-v1-<giờ>` trước khi chuyển.
+- **Từ 1.x:** mở bản mới khi bản 1.x đang chạy: app hỏi **Thay bằng bản mới** → bản cũ tự tắt, bản mới chạy thay.
+- Lần đầu chạy, app tự chuyển **page, token, nơi nhận (kèm tên), mẫu tin, chu kỳ, giờ làm và "Nhắc lần N" đang dở** từ 1.x sang. Không phải nhập lại gì.
 - File cài đặt cũ giữ nguyên, kèm bản sao `config.v1-backup.json`, nên vẫn quay lại 1.x được.
-- Tên trạm ban đầu là tên máy; đổi ở *Cài đặt*.
+- Tên hiển thị ban đầu là tên máy; đổi ở *Cài đặt*.
 - Nơi nhận nhận 1 tin `🔄 CẬP NHẬT … Bản 1.x → 2.0.0, cài đặt giữ nguyên`.
 - Giao diện báo **"Không chuyển được cài đặt cũ"**: tắt app, mở lại (app tự thử lại); vẫn bị thì gửi quản lý file `nhat_ky.txt`.
 
 ## Giới hạn cần biết
 
-- **Qua 0 giờ:** app chỉ nhắc tin **trong ngày hôm nay** (giờ Việt Nam). Tin chưa đọc của hôm trước không còn được nhắc sau 0 giờ (giống bản 1.x). Shop làm ca đêm nên xem lại Messenger trước 0 giờ.
+- **Qua 0 giờ:** mỗi page mặc định bật *nhắc cả tin chưa đọc từ hôm qua tới 10:00* (giờ Việt Nam): khách nhắn tối qua chưa ai đọc vẫn được nhắc sáng hôm sau tới giờ đó, tin nhắc mặc định ghi thêm "(N khách từ tối qua)". Đổi giờ hoặc tắt ở *Cài đặt page*; tắt thì giống bản 1.x (qua 0 giờ thôi nhắc tin hôm trước).
 - **Giới hạn gọi Facebook:** khoảng 200 × số người tương tác mỗi 24 giờ và 2 lệnh/giây mỗi page. Mỗi lần đếm thường tốn 1 lệnh, nên đếm mỗi 10 phút trong 10 giờ là khoảng 60 lệnh/ngày mỗi page. Chạm giới hạn thì app tự giãn chu kỳ và báo Zalo.
 - **Máy ngủ hoặc tắt** thì app không nhắc được.
 
@@ -195,10 +206,11 @@ Mở thư mục dữ liệu: phím **Windows + R** → gõ `%APPDATA%\NhacTinFan
 
 | File | Là gì |
 |---|---|
-| `nhactin.db` | Toàn bộ dữ liệu 2.0: page, token, nơi nhận, cài đặt, số thống kê, nhật ký. Không chứa nội dung tin của khách. |
+| `nhactin.db` | Toàn bộ dữ liệu từ bản 2.0: page, token, nơi nhận, cài đặt, số thống kê, nhật ký. Không chứa nội dung tin của khách. |
 | `nhat_ky.txt` | Nhật ký chi tiết (không có token). Quá 1 MB thì phần cũ chuyển sang `nhat_ky.txt.1`. |
 | `config.json`, `state.json` | File của bản 1.x, giữ nguyên sau khi chuyển. |
 | `nhactin.db.broken-…` | CSDL hỏng được app cất riêng rồi tạo mới (giao diện có báo). |
+| `nhactin.db.bak-…` | Bản sao lưu tự tạo trước khi lên bản mới; giữ để quay lại bản cũ, xoá được khi bản mới chạy ổn. |
 
 | Hiện tượng | Nguyên nhân thường gặp |
 |---|---|
@@ -224,7 +236,8 @@ nhac-tin-fanpage/
 │   ├── migrate_v1.py         # chuyển cài đặt từ bản 1.x
 │   ├── app_notices.py        # tin bật/tắt/thoát/cập nhật gộp theo nơi nhận
 │   ├── web_server.py, web_api.py, web_auth.py, web/   # giao diện web cục bộ
-│   ├── zalo_listener.py      # nút Bắt đầu tìm (thêm nơi nhận)
+│   ├── zalo_bots.py          # danh sách bot Zalo, bot nào gửi tới nơi nhận nào
+│   ├── zalo_listener.py      # nút Bắt đầu tìm (thêm nơi nhận, theo từng bot)
 │   ├── app_log.py            # nhật ký (che token)
 │   └── help_page.py          # trang Hướng dẫn (giao diện + HUONG_DAN.html)
 ├── tests/                    # unittest, Facebook/Zalo giả (fake_servers.py), không cần mạng

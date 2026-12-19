@@ -1,7 +1,9 @@
-"""Lược đồ CSDL SQLite của Nhắc tin Fanpage 2.0 và cách nâng cấp an toàn.
+"""Lược đồ CSDL SQLite của Nhắc tin Fanpage 2.x và cách nâng cấp an toàn.
 
 - Phiên bản lược đồ lưu trong `PRAGMA user_version`; `MIGRATIONS[i]` đưa CSDL từ bản i lên bản i + 1.
-- Trước mỗi bước nâng cấp một CSDL đã có bảng: sao lưu ra `<file>.bak-v<cũ>-<giờ>` (giữ tối đa 2 bản).
+- Trước mỗi bước nâng cấp một CSDL đã có bảng từ trước: sao lưu ra `<file>.bak-v<cũ>-<giờ>` (giữ tối đa 2 bản).
+- Mỗi bước chạy với foreign_keys TẮT (để dựng lại bảng mà không kéo theo ON DELETE CASCADE) trong một giao dịch;
+  trước COMMIT kiểm tra `foreign_key_check`: còn tham chiếu hỏng thì quay lui cả bước.
 - File CSDL hỏng (không phải CSDL, "malformed", quick_check lỗi): đổi tên thành `<file>.broken-<giờ>` (giữ tối đa
   2 bản) rồi tạo CSDL mới. CSDL bị khoá/bận/lỗi ổ đĩa thì KHÔNG đổi tên: lỗi đi lên để app báo.
 - KHÔNG có bảng nào chứa nội dung tin nhắn của khách (chỉ đếm số và từ rời).
@@ -62,8 +64,39 @@ CREATE TABLE log(id INTEGER PRIMARY KEY, at TEXT NOT NULL, level TEXT NOT NULL, 
  text TEXT NOT NULL);
 """
 
+# Bản 2.1: nhiều bot Zalo + nhắc tin tồn qua đêm.
+# - Bot 1 lấy từ cài đặt một-bot của 2.0 (zalo_token + zalo_bot_name). Có nơi nhận mà chưa có token thì vẫn tạo bot 1
+#   (token trống, nhập sau) vì mỗi nơi nhận phải thuộc một bot. Không token, không nơi nhận → không tạo bot.
+# - recipients dựng lại: thêm bot_id; Chat ID chỉ duy nhất TRONG một bot (Chat ID chỉ có nghĩa với bot tìm ra nó).
+#   Giữ nguyên id → page_recipients vẫn trỏ đúng.
+# - pages.carry_over_until: "HH:MM" = trước giờ này vẫn nhắc tin chưa đọc từ hôm qua; "" = tắt. Mặc định 10:00.
+SCHEMA_V2 = """
+CREATE TABLE bots(id INTEGER PRIMARY KEY, token TEXT NOT NULL DEFAULT '', name TEXT NOT NULL DEFAULT '',
+ created_at TEXT NOT NULL);
+
+INSERT INTO bots(id, token, name, created_at)
+ SELECT 1, coalesce((SELECT trim(value) FROM settings WHERE key='zalo_token'), ''),
+  CASE WHEN coalesce((SELECT trim(value) FROM settings WHERE key='zalo_token'), '') = '' THEN ''
+       ELSE coalesce((SELECT value FROM settings WHERE key='zalo_bot_name'), '') END,
+  strftime('%Y-%m-%dT%H:%M:%S+00:00', 'now')
+ WHERE coalesce((SELECT trim(value) FROM settings WHERE key='zalo_token'), '') <> ''
+    OR EXISTS (SELECT 1 FROM recipients);
+
+CREATE TABLE recipients_v2(id INTEGER PRIMARY KEY, bot_id INTEGER NOT NULL REFERENCES bots(id),
+ chat_id TEXT NOT NULL, label TEXT NOT NULL DEFAULT '', is_group INTEGER, version INTEGER NOT NULL DEFAULT 1,
+ created_at TEXT NOT NULL, UNIQUE(bot_id, chat_id));
+INSERT INTO recipients_v2(id, bot_id, chat_id, label, is_group, version, created_at)
+ SELECT id, 1, chat_id, label, is_group, version, created_at FROM recipients;
+DROP TABLE recipients;
+ALTER TABLE recipients_v2 RENAME TO recipients;
+
+DELETE FROM settings WHERE key IN ('zalo_token', 'zalo_bot_name');
+
+ALTER TABLE pages ADD COLUMN carry_over_until TEXT NOT NULL DEFAULT '10:00';
+"""
+
 # MIGRATIONS[i]: lược đồ bản i → bản i + 1. Chỉ thêm bước mới ở cuối, không bao giờ sửa bước cũ.
-MIGRATIONS = [SCHEMA_V1]
+MIGRATIONS = [SCHEMA_V1, SCHEMA_V2]
 
 BACKUP_KINDS = (".bak-", ".broken-")
 
@@ -194,21 +227,47 @@ def _has_tables(conn):
 def migrate(conn, path):
     """Đưa CSDL lên bản mới nhất. Mỗi bước nằm trọn trong một giao dịch (lỗi → quay lui, giữ bản cũ).
 
-    CSDL của bản app mới hơn (user_version lớn hơn số bước đã biết) được để nguyên.
+    CSDL của bản app mới hơn (user_version lớn hơn số bước đã biết) được để nguyên. CSDL chưa có bảng nào lúc mở
+    (vừa tạo) không cần sao lưu. foreign_keys được trả về như cũ khi xong, kể cả khi lỗi.
     """
     current = conn.execute("PRAGMA user_version").fetchone()[0]
-    for target in range(current + 1, len(MIGRATIONS) + 1):
-        if _has_tables(conn):
-            backup_path = _free_name(f"{path}.bak-v{target - 1}-{_stamp()}")
-            dest = sqlite3.connect(backup_path)
-            try:
-                conn.backup(dest)
-            finally:
-                dest.close()
-            prune_backups(path)
-        try:
-            conn.executescript(f"BEGIN IMMEDIATE;\n{MIGRATIONS[target - 1]}\nPRAGMA user_version = {target};\nCOMMIT;")
-        except BaseException:
-            if conn.in_transaction:
-                conn.execute("ROLLBACK")
-            raise
+    if current >= len(MIGRATIONS):
+        return
+    had_data = _has_tables(conn)
+    fk_on = conn.execute("PRAGMA foreign_keys").fetchone()[0]
+    conn.execute("PRAGMA foreign_keys=OFF")  # PRAGMA này không có tác dụng trong giao dịch → đặt trước BEGIN
+    try:
+        for target in range(current + 1, len(MIGRATIONS) + 1):
+            if had_data:
+                backup_path = _free_name(f"{path}.bak-v{target - 1}-{_stamp()}")
+                dest = sqlite3.connect(backup_path)
+                try:
+                    conn.backup(dest)
+                finally:
+                    dest.close()
+                prune_backups(path)
+            _run_step(conn, MIGRATIONS[target - 1], target)
+    finally:
+        if fk_on:
+            conn.execute("PRAGMA foreign_keys=ON")
+
+
+def _run_step(conn, script, target):
+    """Một bước nâng cấp: BEGIN → lệnh → user_version → foreign_key_check → COMMIT (lỗi gì cũng ROLLBACK).
+
+    Chỉ tham chiếu hỏng DO bước này tạo ra mới làm hỏng bước; dòng lệch có sẵn từ trước không chặn app mở CSDL.
+    """
+    def violations():
+        return {tuple(r) for r in conn.execute("PRAGMA foreign_key_check").fetchall()}
+
+    before = violations()
+    try:
+        conn.executescript(f"BEGIN IMMEDIATE;\n{script}\nPRAGMA user_version = {target};")
+        broken = violations() - before
+        if broken:
+            raise sqlite3.IntegrityError(f"nâng cấp lên bản {target}: còn {len(broken)} tham chiếu hỏng")
+        conn.execute("COMMIT")
+    except BaseException:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise

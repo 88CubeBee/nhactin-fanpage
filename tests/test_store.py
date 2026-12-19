@@ -18,11 +18,12 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import core  # noqa: E402
 import store as store_mod  # noqa: E402
 import store_schema  # noqa: E402
-from store import ExistsError, StaleError, Store  # noqa: E402
+from store import BotInUseError, ExistsError, StaleError, Store  # noqa: E402
 
 TABLES = {"settings", "pages", "recipients", "page_recipients", "page_runtime", "seen_conversations",
           "daily_new_customers", "topic_keywords", "topic_ignore", "topic_daily", "unclassified_terms",
-          "topic_reports_sent", "log"}
+          "topic_reports_sent", "log", "bots"}
+LATEST = len(store_schema.MIGRATIONS)
 TOKEN_A, TOKEN_B, ZALO = "x" * 30, "y" * 30, "z" * 25
 
 
@@ -50,7 +51,7 @@ class SchemaTests(TempDirCase):
         cols = {r[1] for r in conn.execute("PRAGMA table_info(page_runtime)")}
         self.assertTrue({"jobs_day", "jobs_retry_at", "seeded_at", "insights_ok", "collect_cursor",
                          "topics_note"} <= cols)
-        self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 1)
+        self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], LATEST)
         self.assertEqual(conn.execute("PRAGMA journal_mode").fetchone()[0], "wal")
         self.assertEqual(conn.execute("PRAGMA foreign_keys").fetchone()[0], 1)
         self.assertEqual(conn.execute("PRAGMA secure_delete").fetchone()[0], 1)
@@ -60,7 +61,7 @@ class SchemaTests(TempDirCase):
         conn, _ = self.open()
         conn.execute("INSERT INTO settings(key, value) VALUES ('a', 'b')")
         store_schema.migrate(conn, self.path)
-        self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 1)
+        self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], LATEST)
         self.assertEqual(conn.execute("SELECT value FROM settings WHERE key='a'").fetchone()[0], "b")
         self.assertEqual([f for f in os.listdir(self.dir) if ".bak-" in f], [])
 
@@ -76,7 +77,7 @@ class SchemaTests(TempDirCase):
         bak = sqlite3.connect(os.path.join(self.dir, baks[0]))
         self.assertEqual(bak.execute("SELECT x FROM cu").fetchone()[0], 42)
         bak.close()
-        self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 1)
+        self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], LATEST)
 
     def test_empty_file_needs_no_backup(self):
         self.open()
@@ -89,7 +90,7 @@ class SchemaTests(TempDirCase):
         self.assertIsNotNone(broken)
         self.assertTrue(broken.startswith("nhactin.db.broken-"), broken)
         self.assertTrue(os.path.isfile(os.path.join(self.dir, broken)))
-        self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 1)
+        self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], LATEST)
         self.assertEqual(conn.execute("PRAGMA quick_check").fetchone()[0], "ok")
 
     def test_locked_db_is_not_quarantined(self):
@@ -203,9 +204,8 @@ class SettingsTests(StoreCase):
         self.s.set_internal_setting("last_version", "2.0.0")
         st = self.s.get_settings()
         self.assertEqual((st["last_version"], st["settings_version"]), ("2.0.0", "2"))
-        self.s.set_internal_setting("zalo_bot_name", "Bot Shop")  # cached bot name never bumps the version
-        st = self.s.get_settings()
-        self.assertEqual((st["zalo_bot_name"], st["settings_version"]), ("Bot Shop", "2"))
+        with self.assertRaises(ValueError):  # tên bot nằm ở bảng bots, không còn là cài đặt
+            self.s.set_internal_setting("zalo_bot_name", "Bot Shop")
         with self.assertRaises(ValueError):
             self.s.set_internal_setting("zalo_token", "x")
         with self.assertRaises(ValueError):

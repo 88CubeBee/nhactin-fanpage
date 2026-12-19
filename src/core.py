@@ -14,7 +14,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
-APP_VERSION = "2.0.0"
+APP_VERSION = "2.1.0"
 
 
 def version_tuple(v):
@@ -256,6 +256,27 @@ def start_of_today_utc(now=None):
     return local_midnight.astimezone(timezone.utc)
 
 
+def _carry_minutes(carry_over_until):
+    """"HH:MM" → số phút sau 0 giờ; trống/sai dạng → 0 (tắt nhắc tin tồn qua đêm)."""
+    try:
+        return parse_hhmm(carry_over_until) if (carry_over_until or "").strip() else 0
+    except (AttributeError, ValueError):
+        return 0
+
+
+def reminder_day(now, carry_over_until=""):
+    """Ngày nhắc (date, giờ VN). Bật nhắc tin tồn tới HH:MM thì trước HH:MM vẫn còn là ngày hôm qua:
+    đợt nhắc và mốc đọc tin chỉ sang ngày mới lúc HH:MM, không phải lúc 0 giờ. Tắt = ngày theo lịch."""
+    local = now.astimezone(VN_TZ)
+    return (local - timedelta(minutes=_carry_minutes(carry_over_until))).date()
+
+
+def since_for(now, carry_over_until=""):
+    """Mốc đọc tin chưa đọc (UTC): 0 giờ của ngày nhắc. Trước giờ tồn = 0 giờ hôm qua, sau đó = 0 giờ hôm nay."""
+    day = reminder_day(now, carry_over_until)
+    return datetime(day.year, day.month, day.day, tzinfo=VN_TZ).astimezone(timezone.utc)
+
+
 def parse_fb_time(s):
     # ví dụ "2026-12-05T02:26:49+0000"
     return datetime.strptime(s, "%Y-%m-%dT%H:%M:%S%z")
@@ -267,21 +288,26 @@ MSG_LIMIT = 50  # lấy giờ của tối đa 50 tin gần nhất mỗi hội th
 _expanded_ok = {}
 
 
-def summarize_today(conversation_pages, since_utc):
-    """Tổng hợp tin chưa đọc hôm nay trên các trang hội thoại (mới nhất trước).
+def summarize_today(conversation_pages, since_utc, today_utc=None):
+    """Tổng hợp tin chưa đọc từ since_utc trên các trang hội thoại (mới nhất trước).
+
+    today_utc (0 giờ hôm nay, chỉ khi since_utc lùi về hôm qua để nhắc tin tồn qua đêm): khách có tin chưa đọc cũ nhất
+    trước mốc này được đếm vào "tu_hom_qua"; conv_ids chỉ giữ hội thoại cập nhật từ mốc này (đếm khách mới theo ngày).
 
     Trả về {"khach": số khách, "tin": tổng tin chưa đọc,
             "times": [[giờ các tin chưa đọc của từng khách], ...] hoặc None nếu không có giờ tin,
-            "conv_ids": [id mọi hội thoại có cập nhật hôm nay, kể cả đã đọc]}.
+            "conv_ids": [id mọi hội thoại có cập nhật hôm nay, kể cả đã đọc],
+            "tu_hom_qua": số khách chờ từ hôm qua (0 khi không có today_utc)}.
     """
-    khach, tin, times, have_times, conv_ids = 0, 0, [], True, []
+    khach, tin, times, have_times, conv_ids, from_yesterday = 0, 0, [], True, [], 0
     for page in conversation_pages:
         stop = False
         for c in page:
-            if parse_fb_time(c["updated_time"]) < since_utc:
+            updated = parse_fb_time(c["updated_time"])
+            if updated < since_utc:
                 stop = True
                 break
-            if c.get("id"):
+            if c.get("id") and (today_utc is None or updated >= today_utc):
                 conv_ids.append(str(c["id"]))
             n = int(c.get("unread_count") or 0)
             if n <= 0:
@@ -291,12 +317,18 @@ def summarize_today(conversation_pages, since_utc):
             data = (c.get("messages") or {}).get("data")
             if data is None:
                 have_times = False
-                continue
-            ts = [parse_fb_time(m["created_time"]) for m in data[:n] if m.get("created_time")]
-            times.append(sorted(t for t in ts if t >= since_utc) or [parse_fb_time(c["updated_time"])])
+                oldest = updated
+            else:
+                ts = [parse_fb_time(m["created_time"]) for m in data[:n] if m.get("created_time")]
+                mine = sorted(t for t in ts if t >= since_utc) or [updated]
+                times.append(mine)
+                oldest = mine[0]
+            if today_utc is not None and oldest < today_utc:
+                from_yesterday += 1
         if stop:
             break
-    return {"khach": khach, "tin": tin, "times": times if have_times else None, "conv_ids": conv_ids}
+    return {"khach": khach, "tin": tin, "times": times if have_times else None, "conv_ids": conv_ids,
+            "tu_hom_qua": from_yesterday}
 
 
 def count_clusters(times, gap_min):
@@ -338,21 +370,27 @@ def _iter_conversation_pages(page_id, token, fields, max_pages=None, paging=None
         paging["more"] = True
 
 
-def fetch_summary(page_id, token, now=None):
-    """Một lần gọi Facebook: số khách, số tin chưa đọc và giờ các tin đó (không lấy nội dung)."""
+def fetch_summary(page_id, token, now=None, carry_over_until=""):
+    """Một lần gọi Facebook: số khách, số tin chưa đọc và giờ các tin đó (không lấy nội dung).
+
+    carry_over_until "HH:MM": trước giờ này vẫn tính cả tin chưa đọc từ hôm qua (xem since_for); "" = chỉ hôm nay.
+    """
     page_id, token = page_id.strip(), token.strip()
-    since = start_of_today_utc(now)
+    now = now or datetime.now(VN_TZ)
+    since = since_for(now, carry_over_until)
+    today = start_of_today_utc(now)
+    today = today if since < today else None
     if _expanded_ok.get(page_id, True):
         try:
             fields = f"unread_count,updated_time,messages.limit({MSG_LIMIT}){{created_time}}"
-            return summarize_today(_iter_conversation_pages(page_id, token, fields), since)
+            return summarize_today(_iter_conversation_pages(page_id, token, fields), since, today)
         except FbError as e:
             # Chỉ khi Facebook từ chối trường giờ tin (mã 100) mới chuyển hẳn sang đếm theo khách.
             # Lỗi khác (token, giới hạn, Page ID sai, trục trặc tạm thời mã 1/2…) → báo lên để vòng theo dõi tự thử lại.
             if e.code != 100 or "does not exist" in str(e).lower():
                 raise
             _expanded_ok[page_id] = False
-    return summarize_today(_iter_conversation_pages(page_id, token, "unread_count,updated_time"), since)
+    return summarize_today(_iter_conversation_pages(page_id, token, "unread_count,updated_time"), since, today)
 
 
 INSIGHTS_NEW_CONV_METRIC = "page_messages_new_conversations_unique"
@@ -539,13 +577,23 @@ def recipient_label(cfg, cid):
 def zalo_send_all(cfg, text, per_recipient=None):
     """Gửi tới mọi nơi nhận. per_recipient(tên) → nội dung riêng cho từng nơi (tuỳ chọn).
 
-    Trả về danh sách lỗi, mỗi lỗi ghi TÊN nơi nhận (rỗng = gửi hết).
+    cfg["zalo_targets"] (bản nhiều bot: [{chat_id, label, token}]) → mỗi nơi nhận gửi bằng token bot của chính nó;
+    không có thì dùng kiểu 1.x: một zalo_token cho mọi Chat ID trong zalo_chat_ids.
+    Trả về danh sách lỗi, mỗi lỗi ghi TÊN nơi nhận (rỗng = gửi hết); lỗi một nơi không chặn nơi khác.
     """
+    targets = cfg.get("zalo_targets")
+    if targets is None:
+        targets = [{"chat_id": cid, "label": recipient_label(cfg, cid), "token": cfg.get("zalo_token", "")}
+                   for cid in chat_id_list(cfg)]
     errors = []
-    for cid in chat_id_list(cfg):
-        label = recipient_label(cfg, cid)
+    for t in targets:
+        label = t.get("label") or recipient_label(cfg, t["chat_id"])
+        token = (t.get("token") or "").strip()
+        if not token:
+            errors.append(f"{label}: chưa có Token bot Zalo")
+            continue
         try:
-            zalo_send(cfg["zalo_token"], cid, per_recipient(label) if per_recipient else text)
+            zalo_send(token, t["chat_id"], per_recipient(label) if per_recipient else text)
         except (ZaloError, NetError) as e:
             errors.append(f"{label}: {e}")
     return errors
@@ -666,21 +714,34 @@ TEMPLATE_VARS = {
     "lan": "nhắc lần thứ mấy (từ khi có tin chưa đọc)",
     "cho_tu": "giờ của tin chưa đọc cũ nhất",
     "cho_phut": "khách đã chờ bao nhiêu phút",
+    "tu_hom_qua": "số khách chờ từ hôm qua (khi bật nhắc cả tin tồn từ hôm qua)",
     "may": "tên máy đang chạy app",
-    "tram": "tên trạm (đặt ở Cài đặt chung)",
+    "tram": "tên hiển thị (đặt ở Cài đặt chung)",
 }
 
 SAMPLE_VALUES = {
     "page": "Shop ABC", "tin_chua_doc": "7", "khach": "2", "luot": "3", "gio": "09:26", "ngay": "05/12/2026",
-    "lan": "2", "cho_tu": "09:16", "cho_phut": "10", "may": "DESKTOP-01", "tram": "Quầy 1",
+    "lan": "2", "cho_tu": "09:16", "cho_phut": "10", "tu_hom_qua": "1", "may": "DESKTOP-01", "tram": "Quầy 1",
 }
 
 _VAR_RE = re.compile(r"\{(\w+)\}")
+# Mẫu tin nhắc MẶC ĐỊNH ghi thêm số khách chờ từ tối qua ngay sau số khách (chỉ khi có). Mẫu người dùng tự soạn giữ
+# nguyên: muốn có số này thì dùng biến {tu_hom_qua}.
+_OVERNIGHT_NOTE = " ({tu_hom_qua} khách từ tối qua)"
+_KHACH_VAR = "{khach}"
 
 
 def template_of(cfg, key):
     tpl = (cfg.get(key) or "").strip("\n")
     return tpl if tpl.strip() else DEFAULT_TEMPLATES[key]
+
+
+def remind_template(cfg, from_yesterday=0):
+    """Mẫu tin nhắc của cfg; là mẫu mặc định và có khách chờ từ hôm qua → thêm "(N khách từ tối qua)"."""
+    tpl = template_of(cfg, "tpl_remind")
+    if from_yesterday and tpl == DEFAULT_TEMPLATES["tpl_remind"]:
+        tpl = tpl.replace(_KHACH_VAR, _KHACH_VAR + _OVERNIGHT_NOTE, 1)
+    return tpl
 
 
 def unknown_vars(tpl):
@@ -708,7 +769,7 @@ def msg_rate_limited(page_name, minutes):
 
 
 # msg_app_on/off/exit/updated giữ nguyên chữ ký 1.x chỉ để test cũ giữ ý nghĩa; bản 2.0 soạn tin
-# bật/tắt/thoát/cập nhật ở app_notices (gộp theo nơi nhận, có dòng 🏠 Trạm). `version` không còn hiện ra.
+# bật/tắt/thoát/cập nhật ở app_notices (gộp theo nơi nhận, dòng cuối là tên hiển thị). `version` không còn hiện ra.
 def msg_app_on(page_name, remind_min, version, resumed=None):
     """resumed=(số lần đã nhắc, giờ bắt đầu) nếu app mở lại giữa một đợt nhắc trong ngày."""
     text = (f"{_line_head('▶️', 'BẮT ĐẦU theo dõi', page_name)}\n"
@@ -886,6 +947,7 @@ class Monitor:
             "gio": f"{now:%H:%M}", "ngay": f"{now:%d/%m/%Y}",
             "lan": max(self.streak_count, 1),
             "cho_tu": f"{start:%H:%M}", "cho_phut": max(0, int((now - start).total_seconds() // 60)),
+            "tu_hom_qua": int(summary.get("tu_hom_qua") or 0),
             "may": pc_name(),
             "tram": cfg.get("station_name", ""),
         }
@@ -951,7 +1013,7 @@ class Monitor:
                 self.streak_start = now
             self.streak_count += 1
             v = self.values(cfg, now, summary)
-            errs = self.send(cfg, render(template_of(cfg, "tpl_remind"), v))
+            errs = self.send(cfg, render(remind_template(cfg, v["tu_hom_qua"]), v))
             why = {"manual": "bấm Đếm tin ngay", "first": "lần đếm đầu", "remind": "đến hạn nhắc"}[kind]
             self.log(f"{convs} khách chờ trả lời ({v['luot']} lượt nhắn) – nhắc lần {v['lan']}, {why}"
                      + ("." if errs else " → đã nhắc Zalo."))

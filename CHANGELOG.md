@@ -1,5 +1,20 @@
 # Changelog
 
+## [2.1.0] – 2026-12-19
+
+Tập trung nhắc tin: nhiều bot Zalo và không bỏ sót tin tối qua. Lên từ 2.0 không phải cài lại.
+
+- **Nhiều bot Zalo.** *Cài đặt → Bot Zalo* có danh sách bot: **+ Thêm bot**, Kiểm tra, Đổi token, Đổi tên, Xoá (khi bot hết nơi nhận). Mỗi chi nhánh dùng bot riêng thì danh sách nơi nhận không còn lẫn vào nhau.
+- **Nơi nhận chia theo bot.** Trang *Nơi nhận Zalo* chia nhóm theo bot, mỗi bot có nút **Bắt đầu tìm** riêng. Nơi tìm được thuộc bot đã tìm ra nó, và mọi tin tới nơi đó (nhắc tin, bật/tắt/thoát, báo cáo tuần, Gửi thử) do bot đó gửi. Mỗi lúc chỉ tìm bằng một bot.
+- **Nhắc cả tin chưa đọc từ tối qua.** Mỗi page mặc định bật, tới 10:00 (đổi giờ hoặc tắt ở *Cài đặt page*). Khách nhắn 23 giờ chưa ai đọc vẫn được nhắc sáng hôm sau. Tin nhắc mặc định ghi thêm "(N khách từ tối qua)"; mẫu tin tự soạn dùng biến `{tu_hom_qua}`. Tắt thì giống bản cũ.
+- **Chuyển từ 2.0 tự động.** Bot đang dùng thành "bot 1", giữ nguyên mọi nơi nhận; trước khi chuyển app sao lưu `nhactin.db` thành `nhactin.db.bak-v1-<giờ>`.
+- **Trang Từ khoá gọn lại.** Danh sách nhóm bên trái (kèm số cụm từ), cụm từ của nhóm đang chọn bên phải; nhóm và cụm từ xếp A–Z, cụm từ chia cột theo vần, danh sách dài cuộn trong khung; ô **Tìm cụm từ** tìm trong mọi nhóm (có dấu hay không đều ra); thêm nhiều cụm một lần bằng dấu phẩy; cụm không dấu từ 2 chữ đã có bản có dấu (vd "khau phan" bên "khẩu phần") không còn hiện, không cho thêm, và bị xoá theo khi xoá bản có dấu – app vốn đã tự hiểu khách gõ không dấu; Bấm × chỉ đưa cụm từ vào khung **Chờ xoá** (bấm × trong khung để trả về); bấm **Xác nhận xoá** app hỏi một lần rồi mới xoá thật. Excel gom vào mục **Sửa hàng loạt**. Trên điện thoại, chọn nhóm bằng ô thả xuống.
+- **Bỏ chữ "Trạm".** Dòng cuối tin bật/tắt/thoát giờ chỉ là tên bạn đặt, vd `— Giám thị` (trước: `🏠 Trạm: Giám thị`). Ô ở Cài đặt chung đổi tên thành **Tên hiển thị cuối tin**; biến `{tram}` giữ nguyên.
+- **Tắt cần xác nhận.** Gạt công tắc tắt theo dõi page, hoặc tắt "Khách hay hỏi gì", app hỏi lại trước; bấm Huỷ thì công tắc giữ nguyên.
+- **Hộp xác nhận ngay trong trang.** Mọi câu hỏi lại (xoá page, nơi nhận, bot, cụm từ; tắt; thoát hẳn; bỏ thay đổi chưa lưu) hiện thành hộp của app thay cho hộp xám của trình duyệt: tiêu đề rõ, liệt kê thứ sắp xoá, nút đỏ cho việc không hoàn tác được và con trỏ đặt sẵn ở **Huỷ**; Esc hoặc bấm ra ngoài là huỷ.
+- **Hướng dẫn ngắn và tách bạch hơn.** Mỗi mục một câu "để làm gì" và các bước đánh số, mỗi bước một dòng; mẹo tách riêng; có mục lục bấm nhảy nhanh ở đầu mỗi tab; mở từ app thì có nút **← Về giao diện app**.
+- Báo lỗi token rõ hơn: token cá nhân (#298), token dán thiếu ký tự, tên quyền còn thiếu không còn bị đọc nhầm từ link trong câu lỗi của Facebook.
+
 ## [2.0.0] – 2026-12-18
 
 Bản lớn: nhiều fanpage, giao diện web, thống kê. Lên từ 1.x không phải cài lại.

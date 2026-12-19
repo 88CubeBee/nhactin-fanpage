@@ -11,6 +11,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import core
 import topic_classifier
+import zalo_bots
 from topic_classifier import DEFAULT_WORDS, IGNORE_TOPIC
 
 TOTAL, OTHER = "_tong", "_khac"
@@ -201,12 +202,9 @@ def send_weekly_if_due(store, page, now, send):
     if store.report_sent(page["id"], week):
         return False
     recipients = store.page_recipients(page["id"])
-    zalo_token = store.get_settings().get("zalo_token", "")
-    if not recipients or not zalo_token.strip():
+    cfg = zalo_bots.send_cfg(store, recipients)  # mỗi nơi nhận gửi bằng bot của chính nó
+    if not recipients or not cfg["zalo_token"]:
         return False
-    cfg = {"zalo_token": zalo_token,
-           "zalo_chat_ids": ",".join(r["chat_id"] for r in recipients),
-           "zalo_labels": {r["chat_id"]: r["label"] for r in recipients}}
     text = weekly_report_text(store, page, week)
     try:
         errors = send(cfg, text) or []
@@ -228,7 +226,7 @@ def export_csv(store, what, page_id=None):
     if what == "keywords":
         w.writerow(CSV_KEYWORDS_HEADER)
         for topic, phrases in store.topic_dictionary().items():
-            for phrase in phrases:
+            for phrase in topic_classifier.without_unaccented_twins(phrases):  # bản không dấu thừa không xuất
                 w.writerow((topic, phrase))
     elif what == "unclassified":
         w.writerow(CSV_UNCLASSIFIED_HEADER)

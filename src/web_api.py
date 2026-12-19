@@ -2,8 +2,9 @@
 
 - `dispatch(services, method, path, query, body)` → (status, headers, body bytes). web_server đã kiểm tra
   phiên/Host/Origin/X-Requested-With và giới hạn 1 MB trước khi gọi vào đây.
-- Không bao giờ trả token: mọi phản hồi page/cài đặt đi qua `public_page()` / `public_settings()` (danh sách
-  trường cho phép, không phải danh sách cấm → cột bí mật mới thêm sau này cũng không lọt ra).
+- Không bao giờ trả token: mọi phản hồi page/cài đặt/bot đi qua `public_page()` / `public_settings()` /
+  `zalo_bots.public_bot()` (danh sách trường cho phép, không phải danh sách cấm → cột bí mật mới thêm sau này cũng
+  không lọt ra).
 - Lỗi: `{"error": "<câu tiếng Việt ngắn>", "code": "<mã máy>"}`; chi tiết kỹ thuật chỉ vào nhật ký.
 - Module của lane khác (new_customer_stats, topic_jobs, topic_classifier) chỉ được import bên trong handler.
 """
@@ -15,9 +16,13 @@ from datetime import datetime, timedelta
 
 import app_notices
 import core
-from store import ExistsError, StaleError
+import topic_classifier
+import zalo_bots
+from store import BotInUseError, ExistsError, StaleError
+from zalo_listener import ListenerBusy
 
 TPL_MAX = 5000
+BOT_NAME_MAX = 60
 STATION_MAX = 40
 LABEL_MAX = 60
 TOPIC_MAX = 60
@@ -29,6 +34,9 @@ LISTEN_SECONDS = 120
 STALE_TEXT = "Đã có thay đổi ở tab khác. Bấm Tải lại."
 EXISTS_PAGE = "Page này đã có trong danh sách"
 EXISTS_RECIPIENT = "Nơi nhận này đã có trong danh sách"
+EXISTS_BOT = "Bot này đã có trong danh sách"
+NO_BOT_TEXT = "Không tìm thấy bot này. Bấm Tải lại."
+LISTEN_BUSY = "Đang tìm bằng bot khác. Chờ lượt tìm đó xong rồi thử lại."
 NO_ZALO_TOKEN = "Chưa có token bot Zalo. Nhập ở mục Cài đặt."
 NET_TEXT = "Không có mạng hoặc không vào được Facebook/Zalo. Thử lại sau."
 INTERNAL_TEXT = "Có lỗi không lường trước. Thử lại sau."
@@ -41,8 +49,8 @@ SAMPLE_INTERVAL_MIN = 10
 
 STATE_PAGE_KEYS = ("id", "name", "enabled", "status", "status_text", "khach", "luot", "next_run", "checked_at")
 PUBLIC_PAGE_KEYS = ("id", "fb_page_id", "name", "enabled", "interval_min", "gop_phut", "work_hours_only",
-                    "work_start", "work_end", "notify_when_cleared", "tpl_mode", "tpl_remind", "tpl_cleared",
-                    "topics_enabled", "sort_order", "version", "created_at", "updated_at")
+                    "work_start", "work_end", "carry_over_until", "notify_when_cleared", "tpl_mode", "tpl_remind",
+                    "tpl_cleared", "topics_enabled", "sort_order", "version", "created_at", "updated_at")
 SETTING_TEXT_KEYS = ("station_name", "tpl_remind", "tpl_cleared", "last_version")
 SETTING_BOOL_KEYS = ("notify_app_state", "autostart_windows")
 
@@ -91,16 +99,12 @@ def public_page(page):
     return out
 
 
-def bot_id_hint(token):
-    """"…" + 4 số cuối của mã bot (phần số đứng trước ":" trong token bot Zalo). Token không đúng dạng → "":
-    không bao giờ lấy gợi ý từ phần bí mật sau dấu ":"."""
-    prefix, sep, _ = (token or "").strip().partition(":")
-    if not sep or not (prefix.isascii() and prefix.isdigit()):
-        return ""
-    return "…" + prefix[-4:]
+bot_id_hint = zalo_bots.id_hint
 
 
 def public_settings(settings):
+    """Cài đặt chung cho API. zalo_token/zalo_bot = bot đầu tiên (giữ cho giao diện một-bot cũ; bot nào cũng ở
+    /api/bots)."""
     out = {k: settings.get(k, "") for k in SETTING_TEXT_KEYS}
     for k in SETTING_BOOL_KEYS:
         out[k] = settings.get(k, "0") == "1"
@@ -182,6 +186,17 @@ def _hhmm(what):
     return check
 
 
+def _hhmm_or_off(what):
+    """Giờ HH:MM, hoặc "" = tắt."""
+    check = _hhmm(what)
+
+    def check_or_off(v):
+        if isinstance(v, str) and not v.strip():
+            return ""
+        return check(v)
+    return check_or_off
+
+
 def _choice(options, what):
     def check(v):
         if v not in options:
@@ -196,6 +211,7 @@ PAGE_FIELDS = {
     "work_hours_only": lambda v: _bool(v, "Chỉ nhắc trong giờ làm"),
     "work_start": _hhmm("Giờ bắt đầu"),
     "work_end": _hhmm("Giờ kết thúc"),
+    "carry_over_until": _hhmm_or_off("Nhắc cả tin tồn từ hôm qua tới"),
     "notify_when_cleared": lambda v: _bool(v, "Báo khi đọc hết"),
     "tpl_mode": _choice(("shared", "custom"), "Kiểu mẫu tin"),
     "tpl_remind": lambda v: _text(v, TPL_MAX, "Mẫu tin nhắc"),
@@ -275,7 +291,7 @@ def h_settings_put(svc, req):
     version = _version(data)
     changes = {}
     if "station_name" in data:
-        station = _text(data["station_name"], 1000, "Tên trạm").strip()[:STATION_MAX]
+        station = _text(data["station_name"], 1000, "Tên hiển thị").strip()[:STATION_MAX]
         changes["station_name"] = station or core.pc_name()
     if "zalo_token" in data:
         changes["zalo_token"] = _clean_token(data["zalo_token"])  # "" = xoá
@@ -297,17 +313,21 @@ def h_settings_put(svc, req):
             svc.store.update_settings({"autostart_windows": not auto}, new_version)
             raise ApiError(500, "autostart", "Không đặt được tự mở cùng Windows.") from None
     if "zalo_token" in changes and changes["zalo_token"] != before.get("zalo_token", ""):
-        # Tên bot cũ không còn đúng với token mới: xoá trước, rồi hỏi Zalo tên bot mới (lỗi chỉ ghi nhật ký).
-        _quietly(svc, "xoá tên bot Zalo cũ", svc.store.set_internal_setting, "zalo_bot_name", "")
-        if changes["zalo_token"]:
-            _quietly(svc, "lấy tên bot Zalo", _check_bot, svc, changes["zalo_token"])
+        # Đường một-bot cũ (bot đầu tiên): tên bot cũ không còn đúng với token mới → xoá trước, rồi hỏi Zalo tên bot
+        # mới (lỗi chỉ ghi nhật ký).
+        bots = svc.store.list_bots()
+        if bots:
+            svc.zalo_listener.forget_bot(bots[0]["id"])
+            _quietly(svc, "xoá tên bot Zalo cũ", svc.store.update_bot, bots[0]["id"], None, "")
+            if changes["zalo_token"]:
+                _quietly(svc, "lấy tên bot Zalo", _check_bot, svc, bots[0]["id"], changes["zalo_token"])
         # Page đang chờ token bot Zalo được bật ngay, không phải đợi lần thử lại kế tiếp.
         _quietly(svc, "bật lại các page", svc.runner.reload_all)
     return _settings_out(svc)
 
 
-def _check_bot(svc, token):
-    """Hỏi Zalo getMe bằng token bot; thành công → lưu tên bot (khoá nội bộ). Lỗi Zalo/mạng không ném ra ngoài.
+def _check_bot(svc, bot_id, token):
+    """Hỏi Zalo getMe bằng token bot; thành công → lưu tên bot. Lỗi Zalo/mạng không ném ra ngoài.
 
     Trả về {"ok", "name", "id_hint"} (+ "error" khi không được). Token không bao giờ có trong kết quả/nhật ký:
     core._zalo_call đã che token trong lỗi Zalo; lỗi mạng không chứa URL.
@@ -321,15 +341,108 @@ def _check_bot(svc, token):
     except core.NetError as e:
         svc.log(NET_TEXT, detail=f"Kiểm tra bot Zalo: {e}", level="warn")
         return dict(out, error=NET_TEXT)
-    svc.store.set_internal_setting("zalo_bot_name", me["name"])
+    if me["name"]:
+        try:
+            svc.store.update_bot(bot_id, name=me["name"])
+        except KeyError:
+            pass  # bot vừa bị xoá ở tab khác: chỉ trả kết quả kiểm tra
     return dict(out, ok=True, name=me["name"])
 
 
 def h_zalo_check(svc, req):
-    token = (svc.store.get_settings().get("zalo_token") or "").strip()
+    """Kiểm tra bot đầu tiên (giao diện một-bot cũ); bot nào cũng kiểm tra được ở /api/bots/{id}/check."""
+    bots = svc.store.list_bots()
+    token = (bots[0]["token"] if bots else "").strip()
     if not token:
         return {"ok": False, "name": "", "id_hint": "", "error": NO_ZALO_TOKEN}
-    return _check_bot(svc, token)
+    return _check_bot(svc, bots[0]["id"], token)
+
+
+# ------------------------------------------------------------------ bot Zalo (nhiều bot)
+
+def _bot_or_404(svc, bot_id):
+    bot = svc.store.get_bot(bot_id)
+    if bot is None:
+        raise ApiError(404, "not_found", NO_BOT_TEXT)
+    return bot
+
+
+def _bot_name(v):
+    return _text(v, BOT_NAME_MAX, "Tên bot").strip()
+
+
+def _unique_token(svc, token, bot_id=None):
+    if any(b["token"] == token and b["id"] != bot_id for b in svc.store.list_bots()):
+        raise ApiError(409, "exists", EXISTS_BOT)
+
+
+def _bots_out(svc):
+    return [zalo_bots.public_bot(b) for b in svc.store.list_bots()]
+
+
+def h_bots_get(svc, req):
+    return _bots_out(svc)
+
+
+def h_bot_add(svc, req):
+    """Thêm bot: lưu token (+ tên tự đặt nếu có), hỏi Zalo tên bot khi chưa đặt tên. Trả về bot + kết quả kiểm tra."""
+    data = req.json()
+    token = _token_field(data)
+    name = _bot_name(data.get("name", ""))
+    _unique_token(svc, token)
+    bot_id = svc.store.add_bot(token, name)
+    check = _check_bot(svc, bot_id, token) if not name else {"ok": True}
+    svc.log("Đã thêm bot Zalo.")
+    out = zalo_bots.public_bot(svc.store.get_bot(bot_id))
+    if not check["ok"]:
+        out["warning"] = check["error"]
+    return out
+
+
+def h_bot_put(svc, req):
+    """Đổi token và/hoặc tên bot. Đổi token: tên cũ bị xoá rồi hỏi Zalo tên mới; page chờ token được bật lại ngay."""
+    bot = _bot_or_404(svc, req.ids[0])
+    data = req.json()
+    token = _token_field(data) if "token" in data else None
+    name = _bot_name(data["name"]) if "name" in data else None
+    if token is not None:
+        _unique_token(svc, token, bot["id"])
+    try:
+        svc.store.update_bot(bot["id"], token=token, name=name)
+    except KeyError:
+        raise ApiError(404, "not_found", NO_BOT_TEXT) from None
+    warning = ""
+    if token is not None and token != bot["token"]:
+        svc.zalo_listener.forget_bot(bot["id"])  # nơi tìm bằng token cũ không được gắn vào token mới
+        svc.log("Đã đổi token bot Zalo.")
+        if name is None:
+            check = _check_bot(svc, bot["id"], token)
+            warning = "" if check["ok"] else check["error"]
+        _quietly(svc, "bật lại các page", svc.runner.reload_all)
+    out = zalo_bots.public_bot(_bot_or_404(svc, bot["id"]))
+    if warning:
+        out["warning"] = warning
+    return out
+
+
+def h_bot_delete(svc, req):
+    bot = _bot_or_404(svc, req.ids[0])
+    try:
+        svc.store.delete_bot(bot["id"])
+    except BotInUseError as e:
+        raise ApiError(409, "in_use", f"Bot còn {e.count} nơi nhận. Xoá các nơi nhận đó trước.") from None
+    except KeyError:
+        raise ApiError(404, "not_found", NO_BOT_TEXT) from None
+    svc.zalo_listener.forget_bot(bot["id"])  # đang tìm bằng bot vừa xoá → dừng, bot khác tìm được ngay
+    return _bots_out(svc)
+
+
+def h_bot_check(svc, req):
+    bot = _bot_or_404(svc, req.ids[0])
+    token = (bot["token"] or "").strip()
+    if not token:
+        return {"ok": False, "name": "", "id_hint": "", "error": NO_ZALO_TOKEN}
+    return _check_bot(svc, bot["id"], token)
 
 
 # ------------------------------------------------------------------ pages
@@ -507,7 +620,9 @@ def h_page_topics_run(svc, req):
 # ------------------------------------------------------------------ từ khoá "khách hay hỏi gì"
 
 def _dictionary(svc):
-    return {"topics": [{"topic": t, "phrases": list(p)} for t, p in svc.store.topic_dictionary().items()]}
+    # Cụm không dấu đã có bản có dấu (vd "khau phan" bên "khẩu phần") không hiện: bộ lọc tự khớp cách gõ không dấu.
+    return {"topics": [{"topic": t, "phrases": topic_classifier.without_unaccented_twins(p)}
+                       for t, p in svc.store.topic_dictionary().items()]}
 
 
 def _norm_phrase(text):
@@ -537,16 +652,28 @@ def h_keywords_get(svc, req):
 
 def h_keywords_add(svc, req):
     data = req.json()
-    svc.store.add_keyword(_topic_name(data.get("topic")), _norm_phrase(data.get("phrase")))
+    topic, phrase = _topic_name(data.get("topic")), _norm_phrase(data.get("phrase"))
+    twin = topic_classifier.covering_phrase(phrase, svc.store.topic_dictionary().get(topic, []))
+    if twin:
+        raise _bad(f"Không cần thêm “{phrase}”: đã có “{twin}”, khách gõ không dấu vẫn khớp.")
+    svc.store.add_keyword(topic, phrase)
     return _dictionary(svc)
 
 
 def h_keywords_remove(svc, req):
     data = req.json()
+    topic = _topic_name(data.get("topic"))
     try:
-        svc.store.remove_keyword(_topic_name(data.get("topic")), _text(data.get("phrase"), PHRASE_MAX, "Cụm từ"))
+        phrase = _text(data.get("phrase"), PHRASE_MAX, "Cụm từ")
+        svc.store.remove_keyword(topic, phrase)
     except ValueError:
         raise _bad("Cụm từ trống.") from None
+    # Xoá "khẩu phần" thì xoá luôn bản không dấu ẩn đi theo nó, nếu không còn cụm có dấu nào khác che nó.
+    left = svc.store.topic_dictionary().get(topic, [])
+    removed = " ".join(phrase.lower().split())
+    for twin in [p for p in left if topic_classifier.covering_phrase(p, [removed])]:
+        if not topic_classifier.covering_phrase(twin, left):
+            svc.store.remove_keyword(topic, twin)
     return _dictionary(svc)
 
 
@@ -613,10 +740,17 @@ def h_recipients_add(svc, req):
     is_group = data.get("is_group")
     if is_group is not None:
         _bool(is_group, "Nhóm")
+    bot_id = data.get("bot_id")  # bot đã tìm ra Chat ID này; thiếu = bot đầu tiên (giao diện cũ)
+    if bot_id is not None:
+        if not (_is_int(bot_id) and bot_id > 0):
+            raise _bad("Bot không hợp lệ.")
+        _bot_or_404(svc, bot_id)
     try:
-        svc.store.add_recipient(chat_id, label, is_group)
+        svc.store.add_recipient(chat_id, label, is_group, bot_id)
     except ExistsError:
         raise ApiError(409, "exists", EXISTS_RECIPIENT) from None
+    except ValueError:
+        raise ApiError(404, "not_found", NO_BOT_TEXT) from None
     return svc.store.list_recipients()
 
 
@@ -640,7 +774,7 @@ def h_recipient_delete(svc, req):
 
 def h_recipient_test(svc, req):
     rec = _recipient_or_404(svc, req.ids[0])
-    token = (svc.store.get_settings().get("zalo_token") or "").strip()
+    token = (svc.store.bot_tokens().get(rec["bot_id"]) or "").strip()  # bot của chính nơi nhận này
     if not token:
         return {"ok": False, "error": NO_ZALO_TOKEN}
     try:
@@ -653,9 +787,21 @@ def h_recipient_test(svc, req):
 
 
 def h_listen_start(svc, req):
-    if not (svc.store.get_settings().get("zalo_token") or "").strip():
+    """Bắt đầu tìm nơi nhận bằng bot `bot_id` (thiếu = bot đầu tiên). Nơi tìm được sẽ thuộc bot đó."""
+    bot_id = req.json().get("bot_id")
+    if bot_id is None:
+        bots = svc.store.list_bots()
+        bot = bots[0] if bots else None
+    elif _is_int(bot_id) and bot_id > 0:
+        bot = _bot_or_404(svc, bot_id)
+    else:
+        raise _bad("Bot không hợp lệ.")
+    if bot is None or not (bot["token"] or "").strip():
         raise ApiError(400, "no_zalo_token", NO_ZALO_TOKEN)
-    svc.zalo_listener.start(LISTEN_SECONDS)
+    try:
+        svc.zalo_listener.start(LISTEN_SECONDS, bot["id"])
+    except ListenerBusy:
+        raise ApiError(409, "busy", LISTEN_BUSY) from None
     return svc.zalo_listener.status()
 
 
@@ -676,7 +822,7 @@ def h_preview(svc, req):
     if page_id is not None:
         if not _is_int(page_id):
             raise _bad("Page không hợp lệ.")
-        # Xem trước theo page thật: tên page, tên trạm, tên máy thật; các số khác vẫn là số mẫu.
+        # Xem trước theo page thật: tên page, tên hiển thị, tên máy thật; các số khác vẫn là số mẫu.
         values = dict(values, page=_page_or_404(svc, page_id)["name"], tram=_station(svc), may=core.pc_name())
     return {"text": core.render(tpl, values), "unknown_vars": core.unknown_vars(tpl)}
 
@@ -749,6 +895,11 @@ ROUTES = [(m, re.compile(p), fn) for m, p, fn in (
     ("POST", r"/api/zalo/listen", h_listen_start),
     ("GET", r"/api/zalo/listen", h_listen_status),
     ("POST", r"/api/zalo/check", h_zalo_check),
+    ("GET", r"/api/bots", h_bots_get),
+    ("POST", r"/api/bots", h_bot_add),
+    ("PUT", rf"/api/bots/{_ID}", h_bot_put),
+    ("DELETE", rf"/api/bots/{_ID}", h_bot_delete),
+    ("POST", rf"/api/bots/{_ID}/check", h_bot_check),
     ("POST", r"/api/templates/preview", h_preview),
     ("GET", r"/api/messages/samples", h_message_samples),
     ("GET", r"/api/log", h_log),

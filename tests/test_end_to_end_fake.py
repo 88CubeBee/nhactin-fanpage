@@ -170,7 +170,7 @@ class EndToEndTests(FakeServerCase):
         status, state = app.api("GET", "/api/state")
         self.assertEqual(status, 200)
         self.assertEqual([p["name"] for p in state["pages"]], ["Shop Mẫu"])
-        self.assertEqual(state["app"]["version"], "2.0.0")
+        self.assertEqual(state["app"]["version"], "2.1.0")
         self.assertEqual(state["app"]["banners"], [])
         self.assertTrue(os.path.exists(os.path.join(self.dir, migrate_v1.MARKER)))
         pid1 = state["pages"][0]["id"]
@@ -238,7 +238,7 @@ class EndToEndTests(FakeServerCase):
         posts = zalo_posts()
         self.assertEqual(sorted(c for c, _ in posts), ["c1", "c2", "c3", "c9"])
         for _, text in posts:
-            self.assertTrue(text.splitlines()[-1].startswith("🏠 Trạm:"), text)
+            self.assertTrue(text.splitlines()[-1].startswith("— "), text)
             self.assertNotIn("Máy:", text)
 
         # 7) không lộ: token không có trong nhật ký / phản hồi HTTP; câu, SĐT, tên khách không có ở file nào

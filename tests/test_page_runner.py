@@ -63,6 +63,7 @@ class FakeFetch:
     def __init__(self):
         self.result = {}
         self.calls = []
+        self.carry = []
         self.blockers = {}
         self.entered = {}
         self._lock = threading.Lock()
@@ -76,9 +77,10 @@ class FakeFetch:
         with self._lock:
             return sum(1 for c in self.calls if c[0] == fb_id)
 
-    def __call__(self, page_id, token, now=None):
+    def __call__(self, page_id, token, now=None, carry_over_until=""):
         with self._lock:
             self.calls.append((page_id, token, now))
+            self.carry.append(carry_over_until)
         if page_id in self.entered:
             self.entered[page_id].set()
         if page_id in self.blockers:
@@ -123,8 +125,9 @@ class RunnerCase(unittest.TestCase):
         self._n += 1
         if recipients is None:
             recipients = [self.store.add_recipient(f"chat-{fb_id}", f"Nhận {fb_id}")]
+        # carry_over_until "" = tắt nhắc tin tồn qua đêm → các test cũ giữ đúng hành vi bản 2.0
         f = {"fb_page_id": fb_id, "name": name or f"Page {fb_id}", "token": "x" * 30,
-             "work_hours_only": False, "interval_min": 10}
+             "work_hours_only": False, "interval_min": 10, "carry_over_until": ""}
         f.update(fields)
         return self.store.add_page(f, recipients)
 

@@ -75,6 +75,16 @@ class NormalizeTests(unittest.TestCase):
         self.assertEqual(tc.strip_diacritics("đặt bàn"), "dat ban")
         self.assertEqual(tc.strip_diacritics("Đồng"), "Dong")
 
+    def test_unaccented_twin_of_multiword_phrase_is_redundant(self):
+        phrases = ["khẩu phần", "khau phan", "gia", "giá", "dat truoc"]
+        self.assertEqual(tc.covering_phrase("khau phan", phrases), "khẩu phần")
+        self.assertIsNone(tc.covering_phrase("gia", phrases))        # 1 chữ: "gia" ≠ "giá"
+        self.assertIsNone(tc.covering_phrase("khẩu phần", phrases))  # cụm có dấu không bao giờ thừa
+        self.assertIsNone(tc.covering_phrase("dat truoc", phrases))  # chưa có bản có dấu
+        self.assertEqual(tc.without_unaccented_twins(phrases), ["khẩu phần", "gia", "giá", "dat truoc"])
+        # bản bỏ đi vẫn được khớp nhờ cụm có dấu
+        self.assertEqual(tc.classify("khau phan bao nhieu", {"Combo": ["khẩu phần"]}, [])[0], {"Combo"})
+
 
 class ClassifyDefaultDictTests(unittest.TestCase):
     @classmethod

@@ -3,12 +3,13 @@
 Đây là nơi DUY NHẤT soạn các tin này (core.msg_app_* chỉ giữ cho test 1.x). Quy tắc:
 - Gộp theo NƠI NHẬN: mỗi nơi nhận một tin liệt kê các page của nó (mỗi page một dòng 🔹).
 - Tin "bật" ghi chu kỳ riêng của từng page; page đang dở một đợt nhắc có thêm dòng 🔸.
-- Tin bật/tắt/thoát kết thúc bằng dòng `🏠 Trạm: <tên trạm>` (bỏ dòng này khi tên trạm trống).
+- Tin bật/tắt/thoát kết thúc bằng dòng `— <tên hiển thị>` (vd "— Giám thị"; bỏ dòng này khi tên trống).
 - Không bao giờ có dòng "Máy:" hay số phiên bản – trừ tin cập nhật (chỉ ghi bản cũ → bản mới).
 """
 from datetime import datetime
 
 import core
+import zalo_bots
 
 _HEADS = {
     "on": "▶️ BẮT ĐẦU theo dõi",
@@ -64,27 +65,23 @@ def status_message(kind, pages, station, resumed=None):
         lines.append(_STOP_LINE)
     station = (station or "").strip()
     if station:
-        lines.append(f"🏠 Trạm: {station}")
+        lines.append(f"— {station}")
     return "\n".join(lines)
 
 
 def update_message(page_names, old, new):
-    """Tin cập nhật phiên bản (không có dòng Trạm)."""
+    """Tin cập nhật phiên bản (không có dòng tên hiển thị)."""
     lines = ["🔄 CẬP NHẬT"] + [f"🔹 {name}" for name in page_names]
     lines.append(f"🔹 Bản {old} → {new}, cài đặt giữ nguyên")
     return "\n".join(lines)
-
-
-def _label(recipient):
-    cid = recipient["chat_id"]
-    return core.recipient_label({"zalo_labels": {cid: recipient.get("label") or ""}}, cid)
 
 
 def send_grouped(store, send_one=core.zalo_send, kind="on", page_ids=(), station="",
                  resumed=None, old="", new=""):
     """Gửi một tin cho mỗi nơi nhận, liệt kê các page (trong page_ids) gửi tới nơi đó.
 
-    send_one(zalo_token, chat_id, text). resumed = {page_id: (số lần, giờ bắt đầu)} (chỉ dùng cho "on").
+    send_one(zalo_token, chat_id, text) – token là của bot mà nơi nhận đó thuộc về.
+    resumed = {page_id: (số lần, giờ bắt đầu)} (chỉ dùng cho "on").
     Không gửi gì khi cài đặt notify_app_state = "0", hoặc tin cập nhật mà bản cũ = bản mới.
     Trả về danh sách lỗi "tên nơi nhận: lý do" (rỗng = gửi hết); lỗi một nơi không chặn nơi khác.
     """
@@ -105,12 +102,13 @@ def send_grouped(store, send_one=core.zalo_send, kind="on", page_ids=(), station
         for rec in store.page_recipients(pid):
             groups.setdefault(rec["id"], (rec, []))[1].append(page)
 
-    token = (settings.get("zalo_token") or "").strip()
+    tokens = store.bot_tokens()
     resumed = resumed or {}
     errors = []
     for rid in sorted(groups):
         rec, pages = groups[rid]
-        label = _label(rec)
+        label = zalo_bots.recipient_label(rec)
+        token = (tokens.get(rec.get("bot_id")) or "").strip()
         if kind == "update":
             text = update_message([p["name"] for p in pages], old, new)
         else:

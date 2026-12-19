@@ -11,7 +11,10 @@ Rào chắn (không bao giờ nhắc trùng hay mất nhắc vì lỗi phụ):
   đợt nhắc đó + chờ đủ một chu kỳ → không nhắc trùng.
 - Page bật nhưng chưa chạy được (chưa có token bot Zalo, chưa có nơi nhận, lỗi đọc CSDL): tick thử lại sau mỗi
   RETRY_START; đổi token bot Zalo → reload_all.
-- Sang ngày mới (giờ VN): đặt lại đợt nhắc mà KHÔNG gửi tin "đã đọc hết" (hội thoại hôm qua tự rơi khỏi "hôm nay").
+- Sang ngày nhắc mới: đặt lại đợt nhắc mà KHÔNG gửi tin "đã đọc hết" (hội thoại hôm qua tự rơi khỏi "hôm nay").
+  Ngày nhắc đổi lúc 0 giờ; page bật "nhắc cả tin tồn từ hôm qua tới HH:MM" thì đổi lúc HH:MM (core.reminder_day),
+  nên tin chưa đọc buổi tối vẫn được nhắc tới sáng hôm sau và không có tin "đã đọc hết" giả lúc 0 giờ.
+- Mỗi nơi nhận được gửi bằng token bot của chính nơi đó (zalo_bots.send_cfg).
 
 Cột page_runtime do module này ghi: day, streak_count, streak_start, last_msgs, status, status_text, khach, luot,
 checked_at, next_run. Không đụng cột của việc nền (jobs_*, seeded_at, insights_ok, collect_cursor, topics_note).
@@ -23,6 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 
 import core
+import zalo_bots
 
 STATUSES = ("off", "idle", "ok", "unread", "warn", "error", "no_recipient")
 CRASH_RETRY = timedelta(minutes=2)
@@ -35,8 +39,9 @@ TEXT_NO_RECIPIENT = "Page chưa có nơi nhận. Chọn nơi nhận Zalo cho pag
 TEXT_CRASH = "Có lỗi không lường trước. App sẽ tự thử lại sau 2 phút."
 
 
-def _vn_day(dt):
-    return dt.astimezone(core.VN_TZ).date().isoformat()
+def _vn_day(dt, carry_over_until=""):
+    """Ngày nhắc dạng yyyy-mm-dd (xem core.reminder_day)."""
+    return core.reminder_day(dt, carry_over_until).isoformat()
 
 
 def _iso(dt):
@@ -56,6 +61,7 @@ class PageMonitor(core.Monitor):
         self.gen = gen
         self.last_cfg = None
         self.day = None
+        self._run_now = None  # giờ bắt đầu lượt đang chạy (xem run_instant)
         self.sent_at = None  # giờ gửi Zalo gần nhất của lượt đang chạy (None = lượt này chưa gửi)
         super().__init__(get_cfg=self._read_cfg, log=self._log, on_status=self._on_status,
                          fetch=runner.fetch, get_name=runner.get_name, send=self._send, clock=runner.clock)
@@ -83,9 +89,22 @@ class PageMonitor(core.Monitor):
     def _on_status(self, state, text):
         self.runner._on_status(self, state, text)
 
+    def run_instant(self):
+        """Giờ dùng cho ngày nhắc và mốc đọc tin: trong một lượt là giờ lúc lượt bắt đầu, để lượt chạy vắt qua giờ tồn
+        (hay 0 giờ) không đọc tin theo ngày mới rồi so với đợt nhắc của ngày cũ (sẽ thành "đã đọc hết" giả)."""
+        return self._run_now or self.clock()
+
+    def _day(self):
+        """Ngày nhắc hiện tại theo cài đặt nhắc tin tồn của page (cfg đọc gần nhất)."""
+        return _vn_day(self.run_instant(), (self.last_cfg or {}).get("carry_over_until", ""))
+
     def start(self):
+        try:
+            self._read_cfg()  # cần giờ nhắc tin tồn của page để biết đợt nhắc đã lưu còn thuộc ngày nhắc này không
+        except (KeyError, sqlite3.Error):
+            pass  # lượt đầu đọc lại; tạm coi như tắt nhắc tin tồn
         super().start()
-        self.day = _vn_day(self.clock())
+        self.day = self._day()
 
     def load_state(self):
         try:
@@ -93,8 +112,8 @@ class PageMonitor(core.Monitor):
         except sqlite3.Error as e:
             self._log("Không đọc được đợt nhắc đã lưu, đếm lại từ đầu.", detail=repr(e))
             return
-        if not rt or rt.get("day") != _vn_day(self.clock()):
-            return  # sang ngày mới hoặc chưa có: đếm lại (quy tắc 1.x)
+        if not rt or rt.get("day") != self._day():
+            return  # sang ngày nhắc mới hoặc chưa có: đếm lại (quy tắc 1.x)
         try:
             count = int(rt.get("streak_count") or 0)
             last = rt.get("last_msgs")
@@ -106,23 +125,27 @@ class PageMonitor(core.Monitor):
         self.streak_count, self.last_msgs, self.streak_start = count, last, start
 
     def save_state(self):
-        self.runner._save(self, day=_vn_day(self.clock()), streak_count=self.streak_count,
+        self.runner._save(self, day=self._day(), streak_count=self.streak_count,
                           streak_start=_iso(self.streak_start), last_msgs=self.last_msgs)
 
     def run_once(self):
-        today = _vn_day(self.clock())
-        if self.day is not None and self.day != today:
-            # Qua 0 giờ: hội thoại hôm qua rơi khỏi "hôm nay" → không được coi là "đã đọc hết".
-            self.last_msgs = None
-            self.streak_start = None
-            self.streak_count = 0
-            self.save_state()
-        self.day = today
-        cfg = self._read_cfg()
-        name = (cfg.get("page_name_cache") or "").strip()
-        if name:  # tên page lưu trong CSDL (người dùng thấy) → không tốn thêm một lần gọi Facebook
-            self.page_name, self._page_name_for = name, cfg["page_id"]
-        super().run_once()
+        self._run_now = self.clock()
+        try:
+            cfg = self._read_cfg()
+            today = self._day()
+            if self.day is not None and self.day != today:
+                # Sang ngày nhắc mới: hội thoại hôm qua rơi khỏi mốc đọc → không được coi là "đã đọc hết".
+                self.last_msgs = None
+                self.streak_start = None
+                self.streak_count = 0
+                self.save_state()
+            self.day = today
+            name = (cfg.get("page_name_cache") or "").strip()
+            if name:  # tên page lưu trong CSDL (người dùng thấy) → không tốn thêm một lần gọi Facebook
+                self.page_name, self._page_name_for = name, cfg["page_id"]
+            super().run_once()
+        finally:
+            self._run_now = None
 
 
 class PageRunner:
@@ -165,14 +188,13 @@ class PageRunner:
         return {
             "page_id": page["fb_page_id"],
             "page_token": page["token"],
-            "zalo_token": settings.get("zalo_token", ""),
-            "zalo_chat_ids": ",".join(r["chat_id"] for r in recipients),
-            "zalo_labels": {r["chat_id"]: r["label"] for r in recipients if (r["label"] or "").strip()},
+            **zalo_bots.send_cfg(self.store, recipients),
             "interval_min": page["interval_min"],
             "gop_phut": page["gop_phut"],
             "work_hours_only": page["work_hours_only"],
             "work_start": page["work_start"],
             "work_end": page["work_end"],
+            "carry_over_until": page.get("carry_over_until") or "",
             "notify_when_cleared": page["notify_when_cleared"],
             "tpl_remind": src.get("tpl_remind", "") or "",
             "tpl_cleared": src.get("tpl_cleared", "") or "",
@@ -368,9 +390,10 @@ class PageRunner:
         """Hàm `fetch` mặc định của PageMonitor; lượt thật dùng closure ghi lại summary (xem _run)."""
         return self._fetch(page_id, token, now=self.clock())
 
-    def _fetch_capture(self, page_id, fb_page_id, token):
-        summary = self._fetch(fb_page_id, token, now=self.clock())
-        self._captured[page_id] = summary
+    def _fetch_capture(self, monitor, fb_page_id, token):
+        carry = (monitor.last_cfg or {}).get("carry_over_until", "")
+        summary = self._fetch(fb_page_id, token, now=monitor.run_instant(), carry_over_until=carry)
+        self._captured[monitor.page_id] = summary
         return summary
 
     def _retry_due_starts(self):
@@ -409,7 +432,7 @@ class PageRunner:
 
     def _run(self, page_id, monitor):
         self._captured.pop(page_id, None)
-        monitor.fetch = lambda pid, tok: self._fetch_capture(page_id, pid, tok)
+        monitor.fetch = lambda pid, tok: self._fetch_capture(monitor, pid, tok)
         monitor.sent_at = None
         started = self.clock()
         try:

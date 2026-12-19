@@ -1,4 +1,4 @@
-"""Lớp truy cập dữ liệu (DAO) trên CSDL SQLite của Nhắc tin Fanpage 2.0.
+"""Lớp truy cập dữ liệu (DAO) trên CSDL SQLite của Nhắc tin Fanpage 2.x.
 
 Quy tắc chung:
 - Một kết nối dùng chung cho mọi luồng, bảo vệ bằng MỘT khoá RLock; mỗi hàm giữ khoá suốt thân hàm và
@@ -9,6 +9,8 @@ Quy tắc chung:
 - Trùng khoá duy nhất → ExistsError (HTTP 409 exists). Tên cột lạ → ValueError.
 - `close()` rồi gọi bất kỳ hàm nào → sqlite3.ProgrammingError (cố ý không bắt).
 - Giá trị cài đặt luôn là chữ: True → "1", False → "0", số → chữ số.
+- Bot Zalo nằm ở bảng `bots` (token chỉ ở đây và trong secret_values). Khoá cài đặt cũ `zalo_token`/`zalo_bot_name`
+  của bản một-bot vẫn đọc được (ghi được zalo_token), nhưng chỉ là cửa sổ nhìn vào BOT ĐẦU TIÊN (id nhỏ nhất).
 """
 import os
 import sqlite3
@@ -26,19 +28,31 @@ class StaleError(Exception):
 
 
 class ExistsError(Exception):
-    """Trùng giá trị phải duy nhất (Page ID, Chat ID)."""
+    """Trùng giá trị phải duy nhất (Page ID, Chat ID trong cùng một bot)."""
+
+
+class BotInUseError(Exception):
+    """Bot còn nơi nhận: phải xoá nơi nhận của bot trước khi xoá bot."""
+
+    def __init__(self, count):
+        super().__init__(f"bot còn {count} nơi nhận")
+        self.count = count
 
 
 PAGE_BOOL_COLS = ("enabled", "work_hours_only", "notify_when_cleared", "topics_enabled")
 PAGE_COLS = frozenset({
     "fb_page_id", "name", "token", "enabled", "interval_min", "gop_phut", "work_hours_only", "work_start",
-    "work_end", "notify_when_cleared", "tpl_mode", "tpl_remind", "tpl_cleared", "topics_enabled", "sort_order"})
+    "work_end", "notify_when_cleared", "tpl_mode", "tpl_remind", "tpl_cleared", "topics_enabled", "sort_order",
+    "carry_over_until"})
 RUNTIME_COLS = frozenset({
     "day", "streak_count", "streak_start", "last_msgs", "status", "status_text", "khach", "luot", "checked_at",
     "next_run", "jobs_day", "jobs_retry_at", "seeded_at", "insights_ok", "collect_cursor", "topics_note"})
 SETTINGS_VERSION = "settings_version"
-# app tự ghi, người dùng không sửa → không cần khoá version (zalo_bot_name: tên bot Zalo lấy từ getMe)
-INTERNAL_SETTINGS = frozenset({"last_version", "zalo_bot_name"})
+# app tự ghi, người dùng không sửa → không cần khoá version
+INTERNAL_SETTINGS = frozenset({"last_version"})
+# Khoá cài đặt của bản một-bot: đọc = token/tên của bot đầu tiên; ghi zalo_token = đổi token bot đầu tiên (chưa có bot
+# thì tạo). Bảng settings không còn dòng nào mang các khoá này.
+LEGACY_BOT_TOKEN, LEGACY_BOT_NAME = "zalo_token", "zalo_bot_name"
 RECIPIENT_PAGE_FLAGS = ("enabled", "notify_when_cleared", "topics_enabled")
 LOG_KEEP = 2000
 UNCLASSIFIED_KEEP_DAYS = 13 * 7
@@ -113,7 +127,7 @@ class Store:
             self._conn.execute("INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?)",
                                ("station_name", core.pc_name()))
             self._conn.execute("INSERT OR IGNORE INTO settings(key, value) VALUES (?, '1')", (SETTINGS_VERSION,))
-            for key, default in (("zalo_token", ""), ("tpl_remind", ""), ("tpl_cleared", ""),
+            for key, default in (("tpl_remind", ""), ("tpl_cleared", ""),
                                  ("notify_app_state", "1"), ("autostart_windows", "0"), ("last_version", "")):
                 self._conn.execute("INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?)", (key, default))
 
@@ -158,22 +172,27 @@ class Store:
     def secret_values(self):
         """Mọi token page + token bot Zalo (khác rỗng), đọc mới mỗi lần để che ngay token vừa đổi."""
         with self._lock:
-            vals = [r[0] for r in self._conn.execute("SELECT token FROM pages").fetchall()]
-            row = self._conn.execute("SELECT value FROM settings WHERE key='zalo_token'").fetchone()
-        if row:
-            vals.append(row[0])
+            vals = [r[0] for r in self._conn.execute(
+                "SELECT token FROM pages UNION ALL SELECT token FROM bots").fetchall()]
         return [v for v in vals if v and v.strip()]
 
     # ------------------------------------------------------------ cài đặt chung
 
     def get_settings(self):
+        """Mọi cài đặt chung + zalo_token/zalo_bot_name của bot đầu tiên ("" khi chưa có bot)."""
         with self._lock:
-            return {r[0]: r[1] for r in self._conn.execute("SELECT key, value FROM settings").fetchall()}
+            out = {r[0]: r[1] for r in self._conn.execute("SELECT key, value FROM settings").fetchall()}
+            bot = self._conn.execute("SELECT token, name FROM bots ORDER BY id LIMIT 1").fetchone()
+        out[LEGACY_BOT_TOKEN] = bot[0] if bot else ""
+        out[LEGACY_BOT_NAME] = bot[1] if bot else ""
+        return out
 
     def update_settings(self, changes, version):
         """Ghi các cài đặt; `version` phải bằng settings_version hiện tại. Trả về settings_version mới."""
         if SETTINGS_VERSION in changes:
             raise ValueError("không được tự sửa settings_version")
+        if LEGACY_BOT_NAME in changes:
+            raise ValueError("tên bot đổi ở bot, không ở cài đặt chung")
         values = {}
         for key, value in changes.items():
             if not isinstance(key, str) or not key:
@@ -184,6 +203,9 @@ class Store:
             current = int(row[0]) if row else 1
             if current != int(version):
                 raise StaleError("settings")
+            bot_token = values.pop(LEGACY_BOT_TOKEN, None)
+            if bot_token is not None:
+                self._set_first_bot_token(bot_token.strip())
             for key, value in values.items():
                 self._conn.execute("INSERT INTO settings(key, value) VALUES (?, ?) "
                                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
@@ -200,6 +222,67 @@ class Store:
         with self.transaction():
             self._conn.execute("INSERT INTO settings(key, value) VALUES (?, ?) "
                                "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
+
+    # ------------------------------------------------------------ bot Zalo
+
+    def _first_bot_id(self):
+        row = self._conn.execute("SELECT id FROM bots ORDER BY id LIMIT 1").fetchone()
+        return row[0] if row else None
+
+    def _set_first_bot_token(self, token):
+        """Đường ghi kiểu một-bot (đang trong giao dịch): đổi token bot đầu tiên, chưa có bot thì tạo (token khác rỗng).
+        Tên bot giữ nguyên: người gọi (giao diện) tự xoá/lấy lại tên khi token thật sự đổi."""
+        bot_id = self._first_bot_id()
+        if bot_id is None:
+            if token:
+                self._conn.execute("INSERT INTO bots(token, name, created_at) VALUES (?, '', ?)", (token, _now()))
+            return
+        self._conn.execute("UPDATE bots SET token = ? WHERE id = ?", (token, bot_id))
+
+    _BOT_SELECT = ("SELECT b.id, b.token, b.name, b.created_at, "
+                   "(SELECT count(*) FROM recipients r WHERE r.bot_id = b.id) AS recipients FROM bots b")
+
+    def list_bots(self):
+        """[{id, token, name, created_at, recipients: số nơi nhận}] theo id. CÓ token: không đưa thẳng ra API."""
+        return self._rows(f"{self._BOT_SELECT} ORDER BY b.id")
+
+    def get_bot(self, bot_id):
+        return self._one(f"{self._BOT_SELECT} WHERE b.id = ?", (bot_id,))
+
+    def bot_tokens(self):
+        """{bot_id: token} – gửi tin tới mỗi nơi nhận bằng đúng bot của nơi đó."""
+        with self._lock:
+            return {r[0]: r[1] for r in self._conn.execute("SELECT id, token FROM bots").fetchall()}
+
+    def add_bot(self, token, name=""):
+        with self.transaction():
+            return self._conn.execute("INSERT INTO bots(token, name, created_at) VALUES (?, ?, ?)",
+                                      ((token or "").strip(), (name or "").strip(), _now())).lastrowid
+
+    def update_bot(self, bot_id, token=None, name=None):
+        """Đổi token và/hoặc tên. Đổi sang token khác mà không đưa tên → tên cũ bị xoá. Không có bot → KeyError."""
+        with self.transaction():
+            row = self._conn.execute("SELECT token FROM bots WHERE id=?", (bot_id,)).fetchone()
+            if row is None:
+                raise KeyError(bot_id)
+            if token is not None:
+                token = token.strip()
+                if token != row[0] and name is None:
+                    name = ""
+                self._conn.execute("UPDATE bots SET token=? WHERE id=?", (token, bot_id))
+            if name is not None:
+                self._conn.execute("UPDATE bots SET name=? WHERE id=?", (name.strip(), bot_id))
+        return self.get_bot(bot_id)
+
+    def delete_bot(self, bot_id):
+        """Xoá bot không còn nơi nhận. Còn nơi nhận → BotInUseError(số nơi); không có bot → KeyError."""
+        with self.transaction():
+            if self._conn.execute("SELECT 1 FROM bots WHERE id=?", (bot_id,)).fetchone() is None:
+                raise KeyError(bot_id)
+            count = self._conn.execute("SELECT count(*) FROM recipients WHERE bot_id=?", (bot_id,)).fetchone()[0]
+            if count:
+                raise BotInUseError(count)
+            self._conn.execute("DELETE FROM bots WHERE id=?", (bot_id,))
 
     # ------------------------------------------------------------ pages
 
@@ -291,15 +374,23 @@ class Store:
             r["pages"] = by_rid.get(r["id"], [])
         return recs
 
-    def add_recipient(self, chat_id, label, is_group=None):
+    def add_recipient(self, chat_id, label, is_group=None, bot_id=None):
+        """Thêm nơi nhận của bot `bot_id`. bot_id None = bot đầu tiên; chưa có bot nào thì tạo một bot token trống
+        (đường của dữ liệu một-bot cũ, token nhập sau). Bot không có → ValueError; trùng Chat ID trong bot → ExistsError."""
         chat_id = (chat_id or "").strip()
         if not chat_id:
             raise ValueError("Chat ID trống")
         try:
             with self.transaction():
+                if bot_id is None:
+                    bot_id = self._first_bot_id()
+                    if bot_id is None:
+                        bot_id = self._conn.execute("INSERT INTO bots(token, name, created_at) VALUES ('', '', ?)",
+                                                    (_now(),)).lastrowid
                 cur = self._conn.execute(
-                    "INSERT INTO recipients(chat_id, label, is_group, created_at) VALUES (?, ?, ?, ?)",
-                    (chat_id, (label or "").strip(), None if is_group is None else int(bool(is_group)), _now()))
+                    "INSERT INTO recipients(bot_id, chat_id, label, is_group, created_at) VALUES (?, ?, ?, ?, ?)",
+                    (int(bot_id), chat_id, (label or "").strip(), None if is_group is None else int(bool(is_group)),
+                     _now()))
                 return cur.lastrowid
         except sqlite3.IntegrityError as e:
             raise _integrity(e) from None
