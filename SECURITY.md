@@ -29,7 +29,7 @@ trong `%APPDATA%\NhacTinFanpage\nhactin.db` (bản 1.x: `config.json` cùng thư
 - `nhactin.db` bật `secure_delete`: dữ liệu xoá được ghi đè, không còn đọc lại được từ file.
 - **Không lưu nội dung tin nhắn của khách.** "Khách hay hỏi gì" đọc tin trong bộ nhớ, chỉ lưu số đếm theo nhóm và các từ 1–2 chữ chưa phân loại (bỏ số, email; tự xoá sau 13 tuần). Không lưu tên hay số điện thoại khách. Tên được bỏ bằng quy tắc đoán (1–2 chữ sau "tên/là/anh/chị/em/mình/tôi/e/a/c", hoa hay thường), không chắc bắt hết mọi cách viết.
 - Để đếm khách mới, app lưu **mã hội thoại Facebook** của page (`seen_conversations`, chuỗi số, không kèm tên hay nội dung tin).
-- **Không dùng AI / dịch vụ ngoài.** App chỉ gọi `graph.facebook.com` và `bot-api.zaloplatforms.com`.
+- **Không dùng AI / dịch vụ ngoài.** App chỉ gọi `graph.facebook.com`, `bot-api.zaloplatforms.com` và `api.github.com` (mỗi ngày 1 lần, chỉ hỏi số phiên bản mới nhất, không gửi dữ liệu gì của bạn; tắt được ở *Cài đặt → Bản mới*).
 
 ## Bản phát hành
 

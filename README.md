@@ -76,6 +76,7 @@ NhacTinFanpage/
 - **Một page lỗi không ảnh hưởng page khác:** token một page hỏng thì page đó báo lỗi, các page còn lại vẫn nhắc đúng giờ.
 - **Báo trạng thái app lên Zalo:** bắt đầu theo dõi ▶️, tắt ⏸️, thoát ⏹️, cập nhật phiên bản 🔄. Tắt được ở *Cài đặt*.
 - **Mỗi máy chỉ chạy 1 bản:** mở lại file exe thì chỉ mở giao diện. Mở bản mới hơn thì app hỏi rồi thay bản cũ (kể cả bản 1.x).
+- **Tự báo khi có bản mới:** mỗi ngày app hỏi GitHub một lần. Có bản mới thì hiện dải thông báo ở *Tổng quan* (kèm link tải) và gửi **1 tin Zalo** `🆕 CÓ BẢN MỚI …` cho mỗi bản. App không tự tải hay cài. Tắt ở *Cài đặt → Bản mới*.
 - **Tự mở cùng Windows** (tick ở *Cài đặt*): app chạy ngầm khi bật máy, không tự bật trình duyệt.
 - **Icon lá cờ ở khay:** 🟧 cam = đang theo dõi, 🟥 đỏ = có tin chưa đọc hoặc có page lỗi, ⬜ xám = không page nào đang bật. Chuột phải: *Mở giao diện* / *Thoát hẳn*.
 - **Tự chịu lỗi:** mất mạng thì thử lại sau 2 phút. Facebook giới hạn thì giãn chu kỳ. Token hỏng thì báo Zalo, tối đa 1 lần/giờ mỗi page.
@@ -119,11 +120,11 @@ Mở lại giao diện về sau: chuột phải icon lá cờ → **Mở giao di
 
 | Trang | Dùng để |
 |---|---|
-| **Tổng quan** | Dòng tóm tắt (khách đang chờ, page có tin chưa đọc) + mỗi page một thẻ: tên, trạng thái, số khách chờ, lần kiểm tra tới, công tắc bật/tắt. Nút **+ Thêm page**. Nút **Thoát app** nằm ở cuối **Cài đặt**. |
+| **Tổng quan** | Dòng tóm tắt (khách đang chờ, page có tin chưa đọc) + mỗi page một thẻ: tên, trạng thái, số khách chờ, lần kiểm tra tới, công tắc bật/tắt. Nút **+ Thêm page**. Đầu trang ghi số bản đang dùng; có bản mới thì hiện dải **🆕 Có bản mới** kèm link tải. Nút **Thoát app** nằm ở cuối **Cài đặt**. |
 | **Trang của một page** | Đầu trang: trạng thái, công tắc Theo dõi, **Kiểm tra ngay**. Tab *Tổng quan* (khách chờ, khách mới, top chủ đề, nơi nhận), tab *Khách mới*, tab *Khách hay hỏi gì*, tab *Cài đặt page* (nơi nhận chia theo bot, chu kỳ nhắc, gộp tin nhắn liền nhau, giờ làm, nhắc cả tin chưa đọc từ tối qua tới giờ đặt, báo khi đọc hết, mẫu tin chung hay riêng kèm xem trước tin Zalo thật, đổi token). |
 | **Nơi nhận Zalo** | Chia nhóm theo bot: mỗi bot một tiêu đề, các người/nhóm Zalo của bot đó (nhận tin của page nào, loại tin gì; đổi tên, **Gửi thử**, xoá) và nút **Bắt đầu tìm** riêng của bot. Nơi tìm được thuộc bot đã tìm ra nó; tin tới nơi đó luôn do bot đó gửi. |
 | **Từ khoá** | Bộ từ khoá của "Khách hay hỏi gì": nhóm bên trái, cụm từ A–Z chia cột bên phải, ô tìm (có dấu hay không đều ra); thêm nhiều cụm một lần bằng dấu phẩy; × đưa vào **Chờ xoá**, **Xác nhận xoá** mới xoá thật; xếp từ chưa phân loại vào nhóm hoặc bỏ qua; *Sửa hàng loạt* bằng file Excel (CSV). Chỉ cần viết cụm có dấu: khách gõ không dấu app vẫn khớp. |
-| **Cài đặt** | Danh sách bot Zalo (mỗi bot: tên, mã che, số nơi nhận, **Kiểm tra**, **Đổi token**, **Đổi tên**, **Xoá** khi hết nơi nhận) và **+ Thêm bot**, tên hiển thị cuối tin, mẫu tin chung kèm xem trước, tin báo trạng thái app (xem ví dụ bật/tắt/thoát/cập nhật), tự mở cùng Windows, **Thoát app**. |
+| **Cài đặt** | Danh sách bot Zalo (mỗi bot: tên, mã che, số nơi nhận, **Kiểm tra**, **Đổi token**, **Đổi tên**, **Xoá** khi hết nơi nhận) và **+ Thêm bot**, tên hiển thị cuối tin, mẫu tin chung kèm xem trước, tin báo trạng thái app (xem ví dụ bật/tắt/thoát/cập nhật), tự mở cùng Windows, tự kiểm tra bản mới, **Thoát app**. |
 | **Nhật ký** | Những việc app vừa làm và lỗi (không có token). |
 | **Hướng dẫn** | Cùng nội dung với `HUONG_DAN.html`, mở được khi không có mạng. |
 
@@ -177,6 +178,8 @@ Mặc định **tắt**. Bật riêng từng page (tab *Khách hay hỏi gì* �
 
 ## Lên bản mới (từ 1.x hoặc 2.0)
 
+- **Biết có bản mới:** dải "🆕 Có bản mới" ở *Tổng quan*, hoặc tin Zalo `🆕 CÓ BẢN MỚI`. Số bản đang dùng ghi ở đầu trang *Tổng quan*.
+- **Tải bản mới** ở [Releases](../../releases/latest), giải nén, mở exe mới (không cần tắt bản cũ trước). Cài đặt nằm ở `%APPDATA%\NhacTinFanpage` nên thư mục exe cũ xoá được.
 - **Từ 2.0 lên 2.1:** chép đè file exe mới rồi mở. App tự chuyển bot đang dùng thành "bot 1", giữ mọi nơi nhận, và sao lưu `nhactin.db` thành `nhactin.db.bak-v1-<giờ>` trước khi chuyển.
 - **Từ 1.x:** mở bản mới khi bản 1.x đang chạy: app hỏi **Thay bằng bản mới** → bản cũ tự tắt, bản mới chạy thay.
 - Lần đầu chạy, app tự chuyển **page, token, nơi nhận (kèm tên), mẫu tin, chu kỳ, giờ làm và "Nhắc lần N" đang dở** từ 1.x sang. Không phải nhập lại gì.
@@ -195,7 +198,7 @@ Mặc định **tắt**. Bật riêng từng page (tab *Khách hay hỏi gì* �
 
 - **Giao diện chỉ mở trên chính máy đó** (`127.0.0.1`), mỗi lần mở cần link dùng một lần do app tạo. Máy khác trong mạng không vào được.
 - Token lưu trên máy, trong `%APPDATA%\NhacTinFanpage\nhactin.db`, **dạng rõ**: ai dùng được tài khoản Windows đó đều đọc được. Token **không bao giờ** hiện lại trên giao diện, trong nhật ký hay thông báo lỗi.
-- App chỉ gọi đúng 2 nơi: `graph.facebook.com` và `bot-api.zaloplatforms.com`.
+- App chỉ gọi đúng 3 nơi: `graph.facebook.com`, `bot-api.zaloplatforms.com` và `api.github.com` (mỗi ngày 1 lần, chỉ hỏi số phiên bản mới nhất, không gửi dữ liệu gì của bạn; tắt được ở *Cài đặt → Bản mới*).
 - **Repo và file exe không chứa token nào.** Exe được build trên máy sạch của GitHub từ mã nguồn trong `src/`.
 - Chặn token lọt lên git: `scripts/check_secrets.py` chạy ở git pre-commit hook (`scripts\cai_hook_git.bat`), trong `scripts\chay_test.bat` và trên GitHub Actions. `.gitignore` chặn sẵn `config.json`, `*.db`, nhật ký và thư mục build.
 - Chi tiết: [SECURITY.md](SECURITY.md).
@@ -234,7 +237,8 @@ nhac-tin-fanpage/
 │   ├── new_customer_stats.py # thống kê khách mới
 │   ├── topic_classifier.py, topic_jobs.py, topic_words_fnb.txt   # "khách hay hỏi gì" (từ khoá, không AI)
 │   ├── migrate_v1.py         # chuyển cài đặt từ bản 1.x
-│   ├── app_notices.py        # tin bật/tắt/thoát/cập nhật gộp theo nơi nhận
+│   ├── app_notices.py        # tin bật/tắt/thoát/cập nhật/có bản mới gộp theo nơi nhận
+│   ├── update_check.py       # mỗi ngày hỏi GitHub Releases có bản mới không (chỉ hỏi, không tự tải)
 │   ├── web_server.py, web_api.py, web_auth.py, web/   # giao diện web cục bộ
 │   ├── zalo_bots.py          # danh sách bot Zalo, bot nào gửi tới nơi nhận nào
 │   ├── zalo_listener.py      # nút Bắt đầu tìm (thêm nơi nhận, theo từng bot)
@@ -277,6 +281,7 @@ Sau khi clone, chạy `scripts\cai_hook_git.bat` một lần để bật chặn 
    git push origin main v2.1.0
    ```
 4. GitHub Actions tự chạy test, build `NhacTinFanpage.exe` trên Windows và tạo Release (ghi chú lấy từ CHANGELOG). Tag không khớp `APP_VERSION` thì build dừng.
+5. Các máy đang chạy tự thấy bản mới trong vòng một ngày (dải trên giao diện và 1 tin Zalo). App chỉ đọc Release **mới nhất, không phải nháp hay pre-release**, có tag đúng dạng `vX.Y.Z`. Muốn phát hành thử mà không báo mọi máy thì đánh dấu Release là pre-release.
 
 Một bản chạy giữ cổng `127.0.0.1:47811` làm khoá (giống 1.x). Bản mở sau gửi `VERSION`, `SHOW <bản>` hoặc `QUIT <bản> <khoá>`. Bản đang chạy chỉ chịu tắt khi bản mới có số phiên bản lớn hơn **và** gửi đúng khoá trong `%APPDATA%\NhacTinFanpage\instance.key`. Giao diện web dùng cổng 47812–47821 (cổng đầu tiên còn trống).
 

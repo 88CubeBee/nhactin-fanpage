@@ -688,17 +688,27 @@ function overviewList(state, msg) {
     el("ul", { class: "page-list" }, pages.map((p) => pageCard(p, msg))));
 }
 
+/** Dải "Có bản mới" (app tự hỏi GitHub mỗi ngày; null = đang dùng bản mới nhất hoặc đã tắt kiểm tra). */
+function updateBanner(app) {
+  if (!app.update) return null;
+  return el("div", { class: "banner" },
+    el("span", { text: `🆕 Có bản mới ${app.update.version} (máy này đang dùng ${app.version}).` }),
+    el("span", { class: "row" },
+      el("a", { href: app.update.url, target: "_blank", rel: "noopener", text: "Tải bản mới ↗" }),
+      el("a", { href: "/huong-dan#len-2", target: "_blank", rel: "noopener", text: "Cách lên bản mới" })));
+}
+
 async function viewOverview(route, seq) {
   const state = await api("GET", "/api/state");
   if (seq !== renderSeq) return;
   const msg = msgBox();
-  const banners = el("div", {}, (state.app.banners || []).map((b) => el("div", { class: "banner", text: b })));
+  const banners = el("div", {}, updateBanner(state.app), (state.app.banners || []).map((b) => el("div", { class: "banner", text: b })));
   const list = el("div", {}, overviewList(state, msg));
   const addBtn = button("+ Thêm page", () => { location.hash = ROUTES.addPage; }, "primary");
   addBtn.hidden = !(state.pages || []).length;
   app.replaceChildren(el("div", {},
     el("div", { class: "page-head" },
-      el("div", {}, el("h1", { text: "Tổng quan" }), el("p", { class: "muted", text: state.app.station ? `Tên hiển thị: ${state.app.station}` : "" })),
+      el("div", {}, el("h1", { text: "Tổng quan" }), el("p", { class: "muted", text: [state.app.station ? `Tên hiển thị: ${state.app.station}` : "", `Bản ${state.app.version}`].filter(Boolean).join(" · ") })),
       addBtn),
     banners, msg, list));
   // Hỏi lại mỗi 3 giây: chỉ thay danh sách, giữ nguyên thông báo (lỗi bật/tắt không bị xoá mất).
@@ -1608,7 +1618,7 @@ async function viewKeywords(route, seq) {
 
 /** Thẻ "Tin báo trạng thái app": ví dụ tin bật/tắt/thoát/cập nhật dựng từ page thật. */
 function statusSamplesCard(notify, samples, botName) {
-  const kinds = [["on", "Bật"], ["off", "Tắt"], ["exit", "Thoát"], ["update", "Cập nhật"]];
+  const kinds = [["on", "Bật"], ["off", "Tắt"], ["exit", "Thoát"], ["update", "Cập nhật"], ["newver", "Có bản mới"]];
   const preview = zaloPreview(samples ? samples.on : "", botName);
   const others = samples
     ? el("details", { class: "others" },
@@ -1730,10 +1740,12 @@ async function viewSettings(route, seq) {
   const cleared = templateBlock({ ...common, title: "Tin đã đọc hết", key: "tpl_cleared", customValue: s.tpl_cleared, varsOpen: false });
   const notify = checkbox("Báo Zalo khi bật, tắt, thoát app hoặc cập nhật", s.notify_app_state);
   const autostart = checkbox("Tự mở app cùng Windows", s.autostart_windows);
+  const checkUpdates = checkbox("Mỗi ngày tự kiểm tra có bản mới không", s.check_updates);
   const saveBtn = button("Lưu", () => act(saveBtn, msg, async () => {
     await api("PUT", "/api/settings", {
       version: s.version, station_name: station.value, tpl_remind: remind.get(), tpl_cleared: cleared.get(),
       notify_app_state: notify.input.checked, autostart_windows: autostart.input.checked,
+      check_updates: checkUpdates.input.checked,
     });
     render();
   }), "primary");
@@ -1748,6 +1760,10 @@ async function viewSettings(route, seq) {
       remind.node, cleared.node),
     statusSamplesCard(notify, samples, botLabel(bot)),
     el("section", { class: "card" }, cardHead("Khởi động cùng Windows"), autostart.node),
+    el("section", { class: "card" }, cardHead("Bản mới"),
+      el("p", { class: "muted", text: `Máy này đang dùng bản ${state.app.version}.` }),
+      checkUpdates.node,
+      el("p", { class: "small", text: "Có bản mới: hiện thông báo ở Tổng quan và gửi 1 tin Zalo (nếu bật báo Zalo ở trên). App chỉ hỏi GitHub số phiên bản, không tự tải hay cài gì." })),
     bar.node);
   watchDirty(form, bar);
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+- **Tự báo khi có bản mới.** Mỗi ngày app hỏi GitHub một lần (chỉ hỏi số phiên bản, không tự tải hay cài gì). Có bản mới: *Tổng quan* hiện dải "🆕 Có bản mới" kèm link **Tải bản mới** và **Cách lên bản mới**; nơi nhận Zalo nhận **1 tin** `🆕 CÓ BẢN MỚI …` cho mỗi bản (theo công tắc báo trạng thái app). Tắt ở *Cài đặt → Bản mới*. Mất mạng thì thử lại sau 1 giờ.
+- **Hiện số bản đang dùng** ở đầu trang *Tổng quan* và *Cài đặt → Bản mới*.
+- **Hướng dẫn có link tải.** Bước cài lần đầu và mục *Lên bản mới* có link tới trang tải bản mới nhất; chân trang có link các bản phát hành.
+
 ## [2.1.0] – 2026-12-19
 
 Tập trung nhắc tin: nhiều bot Zalo và không bỏ sót tin tối qua. Lên từ 2.0 không phải cài lại.

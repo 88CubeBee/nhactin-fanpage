@@ -26,6 +26,7 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 import app_shell_helpers  # noqa: E402
 import core  # noqa: E402
 import migrate_v1  # noqa: E402
+import update_check  # noqa: E402
 import web_api  # noqa: E402
 import web_server  # noqa: E402
 
@@ -140,6 +141,9 @@ class FakeServerCase(unittest.TestCase):
             p = mock.patch.object(core, name, value)
             p.start()
             self.addCleanup(p.stop)
+        p = mock.patch.object(update_check, "API_BASE", base)  # không bao giờ hỏi GitHub thật trong test
+        p.start()
+        self.addCleanup(p.stop)
         self.dir = tempfile.mkdtemp(prefix="nhactin-e2e-")
         self.addCleanup(shutil.rmtree, self.dir, True)
         p = mock.patch.dict(os.environ, {"NHACTIN_DATA_DIR": self.dir})

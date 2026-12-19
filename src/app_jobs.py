@@ -8,7 +8,7 @@ Việc "daily" (mỗi `tick`, tối đa một việc chờ trong hàng đợi), 
    (đúng thứ tự này để tin Chủ nhật 23:59 có trong báo cáo thứ Hai);
 5. mọi bước xong (hoặc Facebook không cho đọc nội dung tin) → ghi `jobs_day` = hôm nay, xoá `jobs_retry_at`.
 Lỗi → thử lại sau 10, 20, 40, rồi 60 phút; Facebook giới hạn → chờ tới 0 giờ hôm sau. `jobs_day` không bao giờ
-được ghi khi lỗi. Sau vòng các page: dọn dữ liệu cũ một lần mỗi ngày.
+được ghi khi lỗi. Sau vòng các page: dọn dữ liệu cũ một lần mỗi ngày, rồi kiểm tra bản mới (`updates`, nếu có).
 
 `topic_jobs` chỉ được nạp (import) trong luồng nền, ở lần đầu cần tới.
 Module này chỉ ghi các cột page_runtime: jobs_day, jobs_retry_at (seeded_at/insights_ok do new_customer_stats).
@@ -42,13 +42,14 @@ def _next_vn_midnight(now):
 
 
 class Jobs:
-    def __init__(self, store, log, send=core.zalo_send_all, clock=None, stats=None, topics=None):
+    def __init__(self, store, log, send=core.zalo_send_all, clock=None, stats=None, topics=None, updates=None):
         self.store = store
         self.log = log
         self.send = send
         self.clock = clock or (lambda: datetime.now(core.VN_TZ))
         self.stats = stats or new_customer_stats
         self._topics = topics
+        self.updates = updates    # update_check.UpdateChecker hoặc None (test: không hỏi GitHub)
         self._topics_missing = False
         self._queue = queue.Queue()
         self._lock = threading.Lock()
@@ -150,6 +151,11 @@ class Jobs:
                 self._purged_day = today
             except Exception as e:  # noqa: BLE001
                 self._log("Không dọn được dữ liệu cũ.", detail=repr(e))
+        if self.updates is not None:
+            try:
+                self.updates.run(now)
+            except Exception as e:  # noqa: BLE001 – kiểm tra bản mới lỗi không ảnh hưởng việc khác
+                self._log("Kiểm tra bản mới gặp lỗi.", detail=repr(e))
 
     def _daily_page(self, page, now, today):
         pid = page["id"]

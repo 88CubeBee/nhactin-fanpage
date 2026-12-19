@@ -238,7 +238,7 @@ def run_app(lock, minimized, smoke):
     try:
         services, runner, jobs, store, log = shell.build_services(
             data_dir, request_quit=lambda: events.put(("quit", True, "THOÁT app (nút Thoát trên giao diện).")),
-            open_url=open_url, migrate=not smoke)
+            open_url=open_url, migrate=not smoke, check_updates=not smoke)
     except Exception as e:  # noqa: BLE001
         lock.close()
         _startup_failed(data_dir, "App không khởi động được (không mở được dữ liệu).", e, smoke)

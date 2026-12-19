@@ -49,7 +49,8 @@ RUNTIME_COLS = frozenset({
     "next_run", "jobs_day", "jobs_retry_at", "seeded_at", "insights_ok", "collect_cursor", "topics_note"})
 SETTINGS_VERSION = "settings_version"
 # app tự ghi, người dùng không sửa → không cần khoá version
-INTERNAL_SETTINGS = frozenset({"last_version"})
+# last_version: bản chạy lần trước; update_*: kết quả kiểm tra bản mới (update_check), ghi từ luồng nền.
+INTERNAL_SETTINGS = frozenset({"last_version", "update_checked_day", "update_latest", "update_notified"})
 # Khoá cài đặt của bản một-bot: đọc = token/tên của bot đầu tiên; ghi zalo_token = đổi token bot đầu tiên (chưa có bot
 # thì tạo). Bảng settings không còn dòng nào mang các khoá này.
 LEGACY_BOT_TOKEN, LEGACY_BOT_NAME = "zalo_token", "zalo_bot_name"
@@ -128,7 +129,8 @@ class Store:
                                ("station_name", core.pc_name()))
             self._conn.execute("INSERT OR IGNORE INTO settings(key, value) VALUES (?, '1')", (SETTINGS_VERSION,))
             for key, default in (("tpl_remind", ""), ("tpl_cleared", ""),
-                                 ("notify_app_state", "1"), ("autostart_windows", "0"), ("last_version", "")):
+                                 ("notify_app_state", "1"), ("autostart_windows", "0"), ("last_version", ""),
+                                 ("check_updates", "1")):
                 self._conn.execute("INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?)", (key, default))
 
     # ------------------------------------------------------------ giao dịch

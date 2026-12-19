@@ -1,14 +1,15 @@
-"""Tin báo trạng thái app của bản 2.0 (bật / tắt / thoát / cập nhật) gửi qua Zalo.
+"""Tin báo trạng thái app của bản 2.0 (bật / tắt / thoát / cập nhật / có bản mới) gửi qua Zalo.
 
 Đây là nơi DUY NHẤT soạn các tin này (core.msg_app_* chỉ giữ cho test 1.x). Quy tắc:
 - Gộp theo NƠI NHẬN: mỗi nơi nhận một tin liệt kê các page của nó (mỗi page một dòng 🔹).
 - Tin "bật" ghi chu kỳ riêng của từng page; page đang dở một đợt nhắc có thêm dòng 🔸.
 - Tin bật/tắt/thoát kết thúc bằng dòng `— <tên hiển thị>` (vd "— Giám thị"; bỏ dòng này khi tên trống).
-- Không bao giờ có dòng "Máy:" hay số phiên bản – trừ tin cập nhật (chỉ ghi bản cũ → bản mới).
+- Không bao giờ có dòng "Máy:" hay số phiên bản – trừ tin cập nhật (chỉ ghi bản cũ → bản mới) và tin có bản mới.
 """
 from datetime import datetime
 
 import core
+import update_check
 import zalo_bots
 
 _HEADS = {
@@ -17,7 +18,7 @@ _HEADS = {
     "exit": "⏹️ APP ĐÃ THOÁT",
 }
 _STOP_LINE = "⚠️ Sẽ KHÔNG còn nhắc tin chưa đọc"
-KINDS = ("on", "off", "exit", "update")
+KINDS = ("on", "off", "exit", "update", "newver")
 
 
 def _hhmm(since):
@@ -76,6 +77,15 @@ def update_message(page_names, old, new):
     return "\n".join(lines)
 
 
+def new_version_message(current, latest, station):
+    """Tin "có bản mới" (update_check gửi một lần cho mỗi bản). Không liệt kê page; ký tên để biết máy nào cần lên."""
+    lines = [f"🆕 CÓ BẢN MỚI {latest}", f"🔹 Đang dùng bản {current}", f"🔹 Tải tại: {update_check.RELEASES_URL}"]
+    station = (station or "").strip()
+    if station:
+        lines.append(f"— {station}")
+    return "\n".join(lines)
+
+
 def send_grouped(store, send_one=core.zalo_send, kind="on", page_ids=(), station="",
                  resumed=None, old="", new=""):
     """Gửi một tin cho mỗi nơi nhận, liệt kê các page (trong page_ids) gửi tới nơi đó.
@@ -111,6 +121,8 @@ def send_grouped(store, send_one=core.zalo_send, kind="on", page_ids=(), station
         token = (tokens.get(rec.get("bot_id")) or "").strip()
         if kind == "update":
             text = update_message([p["name"] for p in pages], old, new)
+        elif kind == "newver":
+            text = new_version_message(old, new, station)
         else:
             by_name = {p["name"]: resumed[p["id"]] for p in pages if p["id"] in resumed}
             text = status_message(kind, [(p["name"], p["interval_min"]) for p in pages], station, by_name)

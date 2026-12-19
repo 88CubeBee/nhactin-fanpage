@@ -97,6 +97,7 @@ a{color:#c2410c}
     <div class="need"><b>Cần có từ quản lý:</b> Page Token của từng fanpage · Token bot Zalo.
       Chưa có → nhờ quản lý làm tab <a href="#ql-tong-quan" data-go="ql-tong-quan">Người quản lý</a>.</div>
     <ol class="st">
+      <li><b>Tải về</b> file <code>NhacTinFanpage-…-windows.zip</code> ở <a href="https://github.com/88CubeBee/nhactin-fanpage/releases/latest" target="_blank" rel="noopener">trang tải bản mới nhất ↗</a>.</li>
       <li><b>Giải nén</b> file <code>NhacTinFanpage-…-windows.zip</code>: chuột phải → <b>Giải nén tất cả</b> <span class="en">(Extract All)</span>.
           <span class="d">Chép thư mục vào chỗ cố định (vd <code>Tài liệu</code>), đừng để ở Tải về.</span></li>
       <li><b>Mở app:</b> bấm đúp <code>NhacTinFanpage.exe</code>.
@@ -196,8 +197,10 @@ a{color:#c2410c}
 
   <details id="len-2"><summary>🔄 Lên bản mới (từ 1.x hoặc 2.0)</summary><div>
     <ol class="st">
+      <li><b>Biết có bản mới:</b> app tự báo – dải “🆕 Có bản mới” ở <b>Tổng quan</b>, và Zalo nhận tin “🆕 CÓ BẢN MỚI”.</li>
+      <li><b>Tải bản mới</b> ở <a href="https://github.com/88CubeBee/nhactin-fanpage/releases/latest" target="_blank" rel="noopener">trang tải bản mới nhất ↗</a>. <span class="d">Tải file <code>…-windows.zip</code>, giải nén như lần cài đầu. Không cần tắt bản cũ trước.</span></li>
       <li><b>Mở exe bản mới.</b> <span class="d">Bản cũ đang chạy → app hỏi “Thay bằng bản mới” → bấm đồng ý.</span></li>
-      <li><b>Xong.</b> <span class="d">Page, token, nơi nhận, mẫu tin, giờ làm… tự chuyển. Zalo nhận 1 tin “🔄 CẬP NHẬT”.</span></li>
+      <li><b>Xong.</b> <span class="d">Page, token, nơi nhận, mẫu tin, giờ làm… tự chuyển. Zalo nhận 1 tin “🔄 CẬP NHẬT”. Thư mục bản cũ xoá được.</span></li>
     </ol>
     <p class="tip">💡 Dữ liệu cũ được sao lưu trước khi chuyển (bản 1.x: <code>config.v1-backup.json</code>; bản 2.0: <code>nhactin.db.bak-…</code>), quay lại bản cũ được.</p>
     <p class="tip">💡 Báo “Không chuyển được cài đặt cũ”: tắt app, mở lại; vẫn lỗi → gửi quản lý file nhật ký.</p>
@@ -328,7 +331,8 @@ a{color:#c2410c}
 <p class="note foot">
 Nhắc tin Fanpage – miễn phí, mã nguồn mở (giấy phép MIT).<br>
 Tác giả: <b>Bảo</b> · <a href="mailto:quocbaoit0808@gmail.com">quocbaoit0808@gmail.com</a> ·
-<a href="https://github.com/88CubeBee/nhactin-fanpage" target="_blank" rel="noopener">GitHub ↗</a></p>
+<a href="https://github.com/88CubeBee/nhactin-fanpage" target="_blank" rel="noopener">GitHub ↗</a> ·
+<a href="https://github.com/88CubeBee/nhactin-fanpage/releases" target="_blank" rel="noopener">Các bản phát hành ↗</a></p>
 </div>
 <script>
 (function () {

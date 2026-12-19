@@ -98,6 +98,18 @@ class StateAndAuthTests(ApiCase):
         self.assertEqual(body["tray_state"], "ok")
         self.assertEqual(set(body["pages"][0]), {"id", "name", "enabled", "status", "status_text", "khach",
                                                   "luot", "next_run", "checked_at"})
+        self.assertIsNone(body["app"]["update"])
+
+    def test_state_shows_newer_version_until_switched_off(self):
+        self.store.set_internal_setting("update_latest", "2.0.0")  # bằng bản đang chạy → không báo
+        self.assertIsNone(self.call("GET", "/api/state")[1]["app"]["update"])
+        self.store.set_internal_setting("update_latest", "2.1.0")
+        self.assertEqual(self.call("GET", "/api/state")[1]["app"]["update"],
+                         {"version": "2.1.0", "url": "https://github.com/88CubeBee/nhactin-fanpage/releases/latest"})
+        self.assertTrue(self.call("GET", "/api/settings")[1]["check_updates"])
+        status, body = self.call("PUT", "/api/settings", {"version": self.settings_version(), "check_updates": False})
+        self.assertEqual((status, body["check_updates"]), (200, False))
+        self.assertIsNone(self.call("GET", "/api/state")[1]["app"]["update"])
 
     def test_cross_site_post_is_blocked(self):
         """S-40: trang lạ không gửi được X-Requested-With / Origin đúng."""
@@ -634,11 +646,13 @@ class SampleMessageTests(ApiCase):
     def test_samples_without_pages(self):
         status, body = self.call("GET", "/api/messages/samples")
         self.assertEqual(status, 200)
-        self.assertEqual(set(body), {"on", "off", "exit", "update", "error", "rate_limited"})
+        self.assertEqual(set(body), {"on", "off", "exit", "update", "newver", "error", "rate_limited"})
         for key in ("on", "off", "exit"):
             self.assertIn("Shop ABC", body[key])
             self.assertIn(f"— {self.station}", body[key])
         self.assertIn("1.0.1 → 2.0.0", body["update"])
+        self.assertIn("🆕 CÓ BẢN MỚI 2.1.0", body["newver"])
+        self.assertIn(f"— {self.station}", body["newver"])
         self.assertIn("Shop ABC", body["error"])
         self.assertIn("Token Facebook không còn dùng được", body["error"])
         self.assertIn("30 phút", body["rate_limited"])
@@ -662,7 +676,7 @@ class SampleMessageTests(ApiCase):
         self.topic_jobs.weekly_report_text = lambda store, page, week: f"📊 {page['name']} | {week}"
         status, body = self.call("GET", f"/api/messages/samples?page_id={pid}")
         self.assertEqual(status, 200)
-        self.assertEqual(set(body), {"on", "off", "exit", "update", "error", "rate_limited", "report"})
+        self.assertEqual(set(body), {"on", "off", "exit", "update", "newver", "error", "rate_limited", "report"})
         self.assertNotIn("Shop B", body["on"])
         today = web_api._today()
         last_monday = today - web_api.timedelta(days=today.weekday() + 7)

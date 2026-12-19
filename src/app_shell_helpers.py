@@ -154,12 +154,12 @@ def _vn_now():
     return datetime.now(core.VN_TZ)
 
 
-def build_services(data_dir, clock=None, request_quit=None, open_url=None, migrate=True):
+def build_services(data_dir, clock=None, request_quit=None, open_url=None, migrate=True, check_updates=True):
     """Bước 3 khi khởi động: CSDL (cách ly file hỏng) → chuyển từ 1.x → dựng mọi phần → Services.
 
     Trả về (services, runner, jobs, store, log). Chưa chạy luồng nào (app/test tự start).
     clock: hàm trả về giờ có múi giờ (mặc định giờ VN hiện tại), truyền cho runner và jobs.
-    migrate=False (--smoke): không chuyển dữ liệu 1.x.
+    migrate=False (--smoke): không chuyển dữ liệu 1.x. check_updates=False (--smoke): không hỏi GitHub bản mới.
     """
     import app_jobs
     import app_log
@@ -170,6 +170,7 @@ def build_services(data_dir, clock=None, request_quit=None, open_url=None, migra
     import store as store_mod
     import store_schema
     import topic_jobs
+    import update_check
     import web_api
     import web_auth
     import zalo_listener
@@ -216,7 +217,8 @@ def build_services(data_dir, clock=None, request_quit=None, open_url=None, migra
         return app_notices.send_grouped(store, core.zalo_send, kind, ids, station, **kw)
 
     runner = page_runner.PageRunner(store, log, clock=clock, on_seen=on_seen)
-    jobs = app_jobs.Jobs(store, log, clock=clock)
+    updates = update_check.UpdateChecker(store, log, core.APP_VERSION, notify) if check_updates else None
+    jobs = app_jobs.Jobs(store, log, clock=clock, updates=updates)
     services = web_api.Services(
         store=store, runner=runner, jobs=jobs, zalo_listener=zalo_listener.ZaloListener(store, log=log), log=log,
         # WebAuth đo hạn nonce/phiên bằng số giây (time.monotonic), không dùng `clock` (giờ VN) của runner/jobs.

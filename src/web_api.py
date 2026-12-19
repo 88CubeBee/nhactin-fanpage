@@ -17,6 +17,7 @@ from datetime import datetime, timedelta
 import app_notices
 import core
 import topic_classifier
+import update_check
 import zalo_bots
 from store import BotInUseError, ExistsError, StaleError
 from zalo_listener import ListenerBusy
@@ -52,7 +53,7 @@ PUBLIC_PAGE_KEYS = ("id", "fb_page_id", "name", "enabled", "interval_min", "gop_
                     "work_start", "work_end", "carry_over_until", "notify_when_cleared", "tpl_mode", "tpl_remind",
                     "tpl_cleared", "topics_enabled", "sort_order", "version", "created_at", "updated_at")
 SETTING_TEXT_KEYS = ("station_name", "tpl_remind", "tpl_cleared", "last_version")
-SETTING_BOOL_KEYS = ("notify_app_state", "autostart_windows")
+SETTING_BOOL_KEYS = ("notify_app_state", "autostart_windows", "check_updates")
 
 
 class Services:
@@ -268,9 +269,15 @@ def _station(svc):
     return svc.store.get_settings().get("station_name") or core.pc_name()
 
 
+def _update_info(svc):
+    """Có bản mới hơn bản đang chạy → {"version", "url"} (giao diện hiện dải "Có bản mới"); không → None."""
+    latest = update_check.available(svc.store.get_settings(), svc.version)
+    return {"version": latest, "url": update_check.RELEASES_URL} if latest else None
+
+
 def h_state(svc, req):
     return {"app": {"version": svc.version, "station": _station(svc),
-                    "banners": [str(b) for b in svc.banners]},
+                    "banners": [str(b) for b in svc.banners], "update": _update_info(svc)},
             "pages": [{k: row.get(k) for k in STATE_PAGE_KEYS} for row in svc.runner.states()],
             "tray_state": svc.runner.tray_state()}
 
@@ -298,7 +305,8 @@ def h_settings_put(svc, req):
     for key, what in (("tpl_remind", "Mẫu tin nhắc"), ("tpl_cleared", "Mẫu tin đọc hết")):
         if key in data:
             changes[key] = _text(data[key], TPL_MAX, what)
-    for key, what in (("notify_app_state", "Báo trạng thái app"), ("autostart_windows", "Tự mở cùng Windows")):
+    for key, what in (("notify_app_state", "Báo trạng thái app"), ("autostart_windows", "Tự mở cùng Windows"),
+                      ("check_updates", "Kiểm tra bản mới")):
         if key in data:
             changes[key] = _bool(data[key], what)
     # start_monitoring_on_open và mọi khoá lạ khác: bỏ qua (pages.enabled là công tắc duy nhất).
@@ -845,6 +853,8 @@ def h_message_samples(svc, req):
     station = _station(svc)
     out = {kind: app_notices.status_message(kind, pairs, station) for kind in ("on", "off", "exit")}
     out["update"] = app_notices.update_message(names, SAMPLE_OLD_VERSION, svc.version)
+    major, minor, _ = update_check.parse_version(svc.version) or (2, 0, 0)
+    out["newver"] = app_notices.new_version_message(svc.version, f"{major}.{minor + 1}.0", station)
     out["error"] = core.msg_token_bad(names[0], SAMPLE_TOKEN_REASON)
     out["rate_limited"] = core.msg_rate_limited(names[0], SAMPLE_RATE_LIMIT_MIN)
     if page_id is not None:
