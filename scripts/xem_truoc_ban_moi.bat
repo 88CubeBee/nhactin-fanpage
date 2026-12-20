@@ -2,12 +2,12 @@
 chcp 65001 >nul
 rem Xem truoc luong "co ban moi" (cham do, khung thay doi, nut Kiem tra / Tai va cai) KHONG can phat hanh that.
 rem Danh cho nguoi phat trien. Khong dung du lieu that: du lieu rieng + cong khoa rieng, exe chep sang thu muc tam.
-rem   xem_truoc_ban_moi.bat         -> mo exe trong release\ (ban 2.1.0) + may chu GitHub gia bao co ban 2.2.0
-rem   xem_truoc_ban_moi.bat build   -> build them 1 exe gia so ban 2.2.0 (khong sua src\) de nut Tai va cai len ban that
+rem   xem_truoc_ban_moi.bat         -> mo exe trong release\ (ban 2.2.0) + may chu GitHub gia bao co ban 2.3.0
+rem   xem_truoc_ban_moi.bat build   -> build them 1 exe gia so ban 2.3.0 (khong sua src\) de nut Tai va cai len ban that
 setlocal
 cd /d "%~dp0.."
 set "PREV=%TEMP%\nhactin-preview"
-set "NEW_VER=2.2.0"
+set "NEW_VER=2.3.0"
 set "PORT=47950"
 call "%~dp0_uv.bat" || goto :err
 set UV_PYTHON_PREFERENCE=only-managed

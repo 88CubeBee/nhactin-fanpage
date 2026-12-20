@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [2.2.0] – 2026-12-20
 
 Biết ngay có bản mới, xem thay đổi và cài bằng một nút bấm; bỏ "Khách mới" để app tập trung vào nhắc tin.
 
@@ -10,10 +10,8 @@ Biết ngay có bản mới, xem thay đổi và cài bằng một nút bấm; b
 - **Nút Tải và cài bản X** (chỉ bản exe). Bấm và xác nhận thì app tải zip từ GitHub, kiểm kích thước + SHA-256 với số GitHub công bố, thay exe tại chỗ; bản mới tự thay bản cũ, giữ nguyên cài đặt và mở giao diện trong tab mới. File sai thì không cài, app vẫn chạy bản cũ; lỗi thì có link tải tay. Thư mục không ghi được (vd `Program Files`) thì hướng dẫn tải tay. Không có gì được tải hay cài nếu chưa bấm.
 - **Bỏ "Khách mới".** Bỏ tab, thẻ, API và việc nền hằng ngày của thống kê khách mới; không còn dùng quyền `read_insights`. Lý do: không phải việc chính (nhắc tin), Meta Business Suite đã có số này, và số của app thường là 0 gây hiểu lầm. Hai bảng `seen_conversations`, `daily_new_customers` vẫn giữ trong `nhactin.db` (không dùng nữa) để quay lại bản 2.1 vẫn chạy đủ. Link cũ tới thẻ Khách mới mở *Tổng quan* của page. "Khách hay hỏi gì" giữ nguyên.
 - **Hướng dẫn cập nhật.** Mục *Lên bản mới* chỉ cách dùng nút Tải và cài, vẫn giữ cách tải tay; bước cài lần đầu có link tới trang tải bản mới nhất; chân trang có link các bản phát hành.
-
 - **Khách hay hỏi gì bật sẵn cho page mới thêm.** Page đã có giữ nguyên như cũ. App chỉ đọc tin để đếm, không làm tin thành "đã xem" với khách.
-- **Xem trước bản mới khi phát triển:** `scripts\xem_truoc_ban_moi.bat` dựng máy chủ GitHub giả để xem và bấm thử toàn bộ luồng bản mới trước khi phát hành.
-- Thêm page thứ 2 bằng token chưa được cấp quyền với page đó: app báo đúng "chưa được cấp quyền với page này" kèm cách tick page khi bấm Kết nối, thay cho câu sai "Token không còn dùng được".
+- **Báo đúng lỗi khi page chưa được cấp quyền.** Thêm page thứ 2 bằng token chưa được cấp quyền với page đó: app báo đúng "chưa được cấp quyền với page này" kèm cách tick page khi bấm Kết nối, thay cho câu sai "Token không còn dùng được".
 
 ## [2.1.0] – 2026-12-19
 

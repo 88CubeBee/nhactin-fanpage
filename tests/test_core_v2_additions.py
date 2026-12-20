@@ -29,7 +29,7 @@ def day_start_utc(day):
 
 class VersionAndDirTests(unittest.TestCase):
     def test_app_version(self):
-        self.assertEqual(core.APP_VERSION, "2.1.0")
+        self.assertEqual(core.APP_VERSION, "2.2.0")
 
     def test_config_dir_honours_env(self):
         self.assertEqual(core.config_dir(), os.environ["NHACTIN_DATA_DIR"])

@@ -80,9 +80,9 @@ def prepare_src(dest, version):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--port", type=int, default=47950)
-    ap.add_argument("--current", default="2.1.0", help="bản app đang chạy")
-    ap.add_argument("--new", default="2.2.0", help="số bản mới giả")
-    ap.add_argument("--middle", default="2.1.5", help="bản giữa giả; '' để bỏ")
+    ap.add_argument("--current", default="2.2.0", help="bản app đang chạy")
+    ap.add_argument("--new", default="2.3.0", help="số bản mới giả")
+    ap.add_argument("--middle", default="2.2.5", help="bản giữa giả; '' để bỏ")
     ap.add_argument("--new-exe", help="exe đóng vào zip của bản mới (nên là exe build với số bản --new)")
     ap.add_argument("--prepare-src", metavar="DIR", help="chỉ chép src sang DIR với số bản --new rồi thoát")
     args = ap.parse_args()

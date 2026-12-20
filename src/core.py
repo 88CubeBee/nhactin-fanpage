@@ -14,7 +14,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
-APP_VERSION = "2.1.0"
+APP_VERSION = "2.2.0"
 
 
 def version_tuple(v):

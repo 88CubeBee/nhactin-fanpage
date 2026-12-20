@@ -246,7 +246,7 @@ nhac-tin-fanpage/
 | Mục đích | Dùng gì |
 |---|---|
 | Chạy thử từ mã nguồn | `scripts\chay_thu.bat`. Luôn dùng thư mục dữ liệu riêng `%TEMP%\nhactin-dev` và cổng khoá 47911, nên **không đụng** dữ liệu thật hay app đang chạy thật. |
-| Xem trước luồng "có bản mới" | `scripts\xem_truoc_ban_moi.bat`: mở exe trong `release\` (dữ liệu riêng `%TEMP%\nhactin-preview`, cổng khoá 47911) cùng máy chủ GitHub giả ([`scripts/gia_lap_ban_moi.py`](scripts/gia_lap_ban_moi.py)) báo có bản 2.2.0, ghi chú lấy từ mục `[Unreleased]` của CHANGELOG. Thêm `build` để build exe giả số bản 2.2.0 (từ bản sao `src`), nút **Tải và cài** lên bản đó thật. |
+| Xem trước luồng "có bản mới" | `scripts\xem_truoc_ban_moi.bat`: mở exe trong `release\` (dữ liệu riêng `%TEMP%\nhactin-preview`, cổng khoá 47911) cùng máy chủ GitHub giả ([`scripts/gia_lap_ban_moi.py`](scripts/gia_lap_ban_moi.py)) báo có bản 2.3.0, ghi chú lấy từ mục `[Unreleased]` của CHANGELOG. Thêm `build` để build exe giả số bản 2.3.0 (từ bản sao `src`), nút **Tải và cài** lên bản đó thật. |
 | Kiểm tra token + bộ test | `scripts\chay_test.bat` |
 | Tự build trên máy mình | `scripts\build_exe.bat` → `release\NhacTinFanpage\` (exe + HUONG_DAN.html) |
 

@@ -174,7 +174,7 @@ class EndToEndTests(FakeServerCase):
         status, state = app.api("GET", "/api/state")
         self.assertEqual(status, 200)
         self.assertEqual([p["name"] for p in state["pages"]], ["Shop Mẫu"])
-        self.assertEqual(state["app"]["version"], "2.1.0")
+        self.assertEqual(state["app"]["version"], "2.2.0")
         self.assertEqual(state["app"]["banners"], [])
         self.assertTrue(os.path.exists(os.path.join(self.dir, migrate_v1.MARKER)))
         pid1 = state["pages"][0]["id"]
