@@ -374,10 +374,10 @@ class CleanupAndLaunchTests(TempDirCase):
         self.assertTrue(os.path.exists(exe))
 
     def test_launch_detached_with_after_update_and_clean_env(self):
-        env = {"PATH": "C:\\Windows", "_MEIPASS2": "x", "TCL_LIBRARY": "C:\\t\\_MEI1\\tcl"}
+        mei = os.path.join(self.dir, "_MEI1")   # đường dẫn theo hệ đang chạy test (CI chạy trên Linux)
+        env = {"PATH": os.path.join(self.dir, "Windows"), "_MEIPASS2": "x", "TCL_LIBRARY": os.path.join(mei, "tcl")}
         with mock.patch.object(self_update.subprocess, "Popen") as popen, \
-                mock.patch.dict(os.environ, env, clear=True), mock.patch.object(sys, "_MEIPASS", "C:\\t\\_MEI1",
-                                                                                create=True):
+                mock.patch.dict(os.environ, env, clear=True), mock.patch.object(sys, "_MEIPASS", mei, create=True):
             self_update.launch(self.exe)
         args, kwargs = popen.call_args
         self.assertEqual(args[0], [self.exe, "--after-update"])
