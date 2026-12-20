@@ -213,15 +213,12 @@ class EndToEndTests(FakeServerCase):
         rows = {r["id"]: r for r in app.runner.states()}
         self.assertEqual((rows[pid1]["status"], rows[pid2]["status"]), ("unread", "error"))
 
-        # 5) việc nền: gieo page 1 (chuyển từ 1.x nên chưa gieo), thống kê đúng dạng hợp đồng
+        # 5) việc nền: page chưa bật "khách hay hỏi gì" → xong việc hôm nay mà không hỏi Facebook gì thêm;
+        #    "Khách mới" đã bỏ nên không còn API thống kê
         app.jobs.tick()
         self.assertTrue(app.jobs.wait_idle(10))
-        self.assertTrue(app.store.get_runtime(pid1)["seeded_at"])
-        status, stats = app.api("GET", f"/api/pages/{pid1}/stats")
-        self.assertEqual(status, 200)
-        self.assertEqual(set(stats), {"this_week", "this_month", "avg_4w", "avg_3m", "source", "weeks", "months"})
-        self.assertEqual((len(stats["weeks"]), len(stats["months"])), (12, 6))
-        self.assertIn(stats["source"], ("api", "self", "mixed"))
+        self.assertEqual(app.store.get_runtime(pid1)["jobs_day"], START.date().isoformat())
+        self.assertEqual(app.api("GET", f"/api/pages/{pid1}/stats")[0], 404)
 
         #    bật "khách hay hỏi gì" → 00:05 hôm sau đọc tin khách ngày 05/12. Fake trả 2 hội thoại (t_1, t_2),
         #    mỗi hội thoại một câu "đặt bàn" → 2 (đếm theo hội thoại mỗi ngày, D71); không lưu câu nào của khách.

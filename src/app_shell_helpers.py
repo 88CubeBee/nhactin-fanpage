@@ -165,7 +165,6 @@ def build_services(data_dir, clock=None, request_quit=None, open_url=None, migra
     import app_log
     import app_notices
     import migrate_v1
-    import new_customer_stats
     import page_runner
     import store as store_mod
     import store_schema
@@ -209,14 +208,11 @@ def build_services(data_dir, clock=None, request_quit=None, open_url=None, migra
     except Exception as e:  # noqa: BLE001  (thiếu file từ khoá không được làm app không mở)
         log("Không nạp được bộ từ khoá mặc định.", detail=repr(e), level="warn")
 
-    def on_seen(page_id, ids):
-        return new_customer_stats.record_seen(store, page_id, ids, clock_now())
-
     def notify(kind, ids, **kw):
         station = store.get_settings().get("station_name", "")
         return app_notices.send_grouped(store, core.zalo_send, kind, ids, station, **kw)
 
-    runner = page_runner.PageRunner(store, log, clock=clock, on_seen=on_seen)
+    runner = page_runner.PageRunner(store, log, clock=clock)
     updates = update_check.UpdateChecker(store, log, core.APP_VERSION, notify) if check_updates else None
     jobs = app_jobs.Jobs(store, log, clock=clock, updates=updates)
     services = web_api.Services(

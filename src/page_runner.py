@@ -17,7 +17,7 @@ Rào chắn (không bao giờ nhắc trùng hay mất nhắc vì lỗi phụ):
 - Mỗi nơi nhận được gửi bằng token bot của chính nơi đó (zalo_bots.send_cfg).
 
 Cột page_runtime do module này ghi: day, streak_count, streak_start, last_msgs, status, status_text, khach, luot,
-checked_at, next_run. Không đụng cột của việc nền (jobs_*, seeded_at, insights_ok, collect_cursor, topics_note).
+checked_at, next_run. Không đụng cột của việc nền (jobs_*, collect_cursor, topics_note).
 """
 import sqlite3
 import threading
@@ -150,14 +150,13 @@ class PageMonitor(core.Monitor):
 
 class PageRunner:
     def __init__(self, store, log, send=core.zalo_send_all, fetch=core.fetch_summary,
-                 get_name=core.fetch_page_name, clock=None, max_workers=4, on_seen=None):
+                 get_name=core.fetch_page_name, clock=None, max_workers=4):
         self.store = store
         self.log = log
         self.send = send
         self._fetch = fetch
         self.get_name = get_name
         self.clock = clock or (lambda: datetime.now(core.VN_TZ))
-        self.on_seen = on_seen
         self._lock = threading.RLock()
         self._executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="page")
         self._monitors = {}        # page_id → PageMonitor đang chạy
@@ -476,8 +475,8 @@ class PageRunner:
             new.next_run = wait_until
 
     def _after_run(self, page_id, monitor):
-        """Việc sau mỗi lượt; page vẫn "in flight" tới cuối hàm nên wait_idle bao gồm cả on_seen."""
-        summary = self._captured.pop(page_id, None)
+        """Việc sau mỗi lượt; page vẫn "in flight" tới cuối hàm nên wait_idle chờ cả bước này."""
+        self._captured.pop(page_id, None)
         try:
             with self._lock:
                 current = self._is_current(page_id, monitor)
@@ -489,11 +488,6 @@ class PageRunner:
                 next_run = _iso(monitor.next_run)
             if current:
                 self._write(page_id, next_run=next_run)
-                if self.on_seen and isinstance(summary, dict):
-                    try:
-                        self.on_seen(page_id, list(summary.get("conv_ids") or []))
-                    except Exception as e:  # noqa: BLE001 – tự đếm khách lỗi không ảnh hưởng việc nhắc
-                        self.log("Không ghi được số khách mới.", detail=repr(e), page_id=page_id, level="warn")
         finally:
             with self._lock:
                 self._in_flight.discard(page_id)

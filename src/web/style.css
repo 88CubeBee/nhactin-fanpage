@@ -83,6 +83,21 @@ summary:focus-visible, .tabs button:focus-visible { outline: 2px solid var(--foc
   background: #fffbeb; border: 1px solid #fcd34d;
 }
 .banner.error { background: #fef2f2; border-color: #fca5a5; }
+
+/* ---------- bản mới: chấm cạnh Cài đặt, một dòng nhỏ ở Tổng quan, khung thay đổi cuộn tại chỗ */
+.nav-dot { display: inline-block; width: 8px; height: 8px; margin-left: 6px; border-radius: 50%; background: var(--brand); }
+.update-note { margin: var(--sp-2) 0; font-size: .93rem; }
+.version-link { font-weight: 600; }
+.release-notes {
+  max-height: 220px; overflow: auto; margin: var(--sp-2) 0; padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--line); border-radius: var(--radius-sm); background: #fafafa;
+}
+.release + .release { border-top: 1px solid var(--line); margin-top: var(--sp-2); padding-top: var(--sp-2); }
+.release h3 { margin: 0 0 2px; }
+.release ul { margin: 4px 0; padding-left: 20px; }
+.install { margin: var(--sp-2) 0; }
+.install .msg { margin: 4px 0; }
+.install progress { max-width: 420px; }
 .note { background: #f3f4f6; border-radius: 8px; padding: var(--sp-2) var(--sp-3); color: #374151; font-size: .9rem; }
 .msg { margin: var(--sp-2) 0; font-size: .93rem; }
 .msg:empty { display: none; }
@@ -240,7 +255,6 @@ tr:last-child td { border-bottom: 0; }
 .cards { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-3); grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
 .cards > .card { margin: 0; min-width: 0; }
 .kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); }
-.kpis.four { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
 .kpi { display: flex; flex-direction: column; }
 .kpi .value { font-size: 1.9rem; font-weight: 700; line-height: 1.15; }
 .kpi .name { color: var(--muted); font-size: .87rem; }
@@ -259,15 +273,6 @@ progress {
 progress::-webkit-progress-bar { background: #f3f4f6; border-radius: 6px; }
 progress::-webkit-progress-value { background: var(--brand); border-radius: 6px; }
 progress::-moz-progress-bar { background: var(--brand); border-radius: 6px; }
-
-/* biá»ƒu Ä‘á»“ SVG (viewBox = bá» rá»™ng tháº­t nÃªn chá»¯ giá»¯ cá»¡) */
-.chart-box { min-width: 0; }
-.chart { width: 100%; height: auto; display: block; margin-top: var(--sp-2); }
-.chart .bar { fill: var(--brand); }
-.chart .bar.empty { fill: #e5e7eb; }
-.chart .axis { stroke: #d1d5db; stroke-width: 1; }
-.chart text { font-size: 11px; fill: var(--muted); font-family: inherit; }
-.chart text.value { fill: var(--text); font-weight: 600; }
 
 /* ---------- máº«u tin + khung tin Zalo */
 .tpl-block { border-top: 1px solid var(--line); padding-top: var(--sp-2); margin-top: var(--sp-3); }

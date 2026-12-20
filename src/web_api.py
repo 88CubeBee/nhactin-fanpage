@@ -6,7 +6,7 @@
   `zalo_bots.public_bot()` (danh sách trường cho phép, không phải danh sách cấm → cột bí mật mới thêm sau này cũng
   không lọt ra).
 - Lỗi: `{"error": "<câu tiếng Việt ngắn>", "code": "<mã máy>"}`; chi tiết kỹ thuật chỉ vào nhật ký.
-- Module của lane khác (new_customer_stats, topic_jobs, topic_classifier) chỉ được import bên trong handler.
+- Module của lane khác (topic_jobs, topic_classifier) chỉ được import bên trong handler.
 """
 import json
 import re
@@ -16,6 +16,7 @@ from datetime import datetime, timedelta
 
 import app_notices
 import core
+import self_update
 import topic_classifier
 import update_check
 import zalo_bots
@@ -60,7 +61,7 @@ class Services:
     """Mọi thứ API cần, truyền bằng tên (chỉ app_shell_helpers.build_services dựng hộp này)."""
 
     def __init__(self, *, store, runner, jobs, zalo_listener, log, auth, version, open_url, notify,
-                 set_autostart, request_quit, banners, background=None):
+                 set_autostart, request_quit, banners, background=None, installer=None):
         self.store = store
         self.runner = runner
         self.jobs = jobs
@@ -76,6 +77,8 @@ class Services:
         # background(fn): chạy fn ở luồng nền, lần lượt theo thứ tự gọi (tin báo bật/tắt không làm nút chờ Zalo).
         # Mặc định: một luồng riêng (luồng chỉ được tạo ở lần gọi đầu). Test truyền `lambda fn: fn()`.
         self.background = background or ThreadPoolExecutor(max_workers=1, thread_name_prefix="notice").submit
+        # Nút "Tải và cài": chỉ chạy khi người dùng bấm, chỉ ở bản exe (installer.supported).
+        self.installer = installer or self_update.Installer(log, banners=self.banners)
 
 
 class ApiError(Exception):
@@ -270,14 +273,56 @@ def _station(svc):
 
 
 def _update_info(svc):
-    """Có bản mới hơn bản đang chạy → {"version", "url"} (giao diện hiện dải "Có bản mới"); không → None."""
-    latest = update_check.available(svc.store.get_settings(), svc.version)
-    return {"version": latest, "url": update_check.RELEASES_URL} if latest else None
+    """Có bản mới hơn bản đang chạy (và không tắt kiểm tra) → {"version", "url", "releases": các bản mới hơn,
+    mới → cũ} (giao diện hiện chấm cạnh Cài đặt + "có bản X"); không → None."""
+    settings = svc.store.get_settings()
+    latest = update_check.available(settings, svc.version)
+    if not latest:
+        return None
+    return {"version": latest, "url": update_check.RELEASES_URL,
+            "releases": update_check.newer_releases(settings, svc.version)}
+
+
+UPDATE_ERROR_STATUS = {"busy": 429, "net": 502, "bad": 502}
+NO_UPDATE_CHECK_TEXT = "Bản chạy này không kiểm tra bản mới."
+
+
+def h_update_check(svc, req):
+    """Nút "Kiểm tra bản mới": hỏi GitHub ngay (kể cả khi tắt kiểm tra hằng ngày). Trả các bản mới hơn để liệt kê."""
+    checker = getattr(svc.jobs, "updates", None)
+    if checker is None:  # --smoke: app không dựng bộ kiểm tra bản mới
+        raise ApiError(503, "no_update_check", NO_UPDATE_CHECK_TEXT)
+    result = checker.check_now()
+    if not result["ok"]:
+        raise ApiError(UPDATE_ERROR_STATUS.get(result["code"], 502), result["code"], result["error"])
+    return {"ok": True, "current": svc.version, "latest": result["latest"], "releases": result["newer"],
+            "update": _update_info(svc)}
+
+
+UPDATE_INSTALL_REFUSED = ("not_frozen", "busy", "installed", "no_asset", "release_changed", "no_write")
+
+
+def h_update_install(svc, req):
+    """Nút "Tải và cài bản X" (người dùng đã xác nhận trong hộp thoại của app). Chỉ bản exe; cài bản mới nhất đã
+    lưu ở lần kiểm tra gần nhất, và chỉ khi đó đúng là bản người dùng vừa thấy (`version`). Chạy ở luồng nền,
+    tiến độ xem qua /api/state → app.install. 202 = đã bắt đầu."""
+    data = req.json()
+    version = data.get("version")
+    if not isinstance(version, str) or update_check.parse_version(version) is None:
+        raise _bad("Thiếu số bản cần cài.")
+    releases = update_check.newer_releases(svc.store.get_settings(), svc.version)
+    try:
+        svc.installer.start(releases, version)
+    except self_update.UpdateError as e:
+        svc.log(f"Không bắt đầu tải và cài bản {version}: {e.message}", detail=e.detail or e.code, level="info")
+        raise ApiError(409 if e.code in UPDATE_INSTALL_REFUSED else 500, e.code, e.message) from None
+    return json_response(202, {"ok": True, "install": svc.installer.status()})
 
 
 def h_state(svc, req):
     return {"app": {"version": svc.version, "station": _station(svc),
-                    "banners": [str(b) for b in svc.banners], "update": _update_info(svc)},
+                    "banners": [str(b) for b in svc.banners], "update": _update_info(svc),
+                    "can_install": svc.installer.supported, "install": svc.installer.status()},
             "pages": [{k: row.get(k) for k in STATE_PAGE_KEYS} for row in svc.runner.states()],
             "tray_state": svc.runner.tray_state()}
 
@@ -479,9 +524,9 @@ def _token_problem(svc, e):
     return text
 
 
-def _inspect_token(svc, token, insights=True):
-    """Hỏi Facebook token thuộc page nào, đọc được hộp thư/thống kê không. NetError để dispatch trả 502."""
-    empty = {"fb_page_id": "", "name": "", "can_read_inbox": False, "can_read_insights": False}
+def _inspect_token(svc, token):
+    """Hỏi Facebook token thuộc page nào, đọc được hộp thư không. NetError để dispatch trả 502."""
+    empty = {"fb_page_id": "", "name": "", "can_read_inbox": False}
     try:
         fb_id, name = core.fetch_page_from_token(token)
     except core.FbError as e:
@@ -495,19 +540,9 @@ def _inspect_token(svc, token, insights=True):
         inbox = False
         problems.append(_token_problem(svc, e))
         name = name or fb_id
-    can_insights = False
-    if insights:
-        today = _today()
-        try:
-            core.fetch_insights_new_conversations(fb_id, token, (today - timedelta(days=7)).isoformat(),
-                                                  (today - timedelta(days=1)).isoformat())
-            can_insights = True
-        except core.FbError:
-            can_insights = False
     if any(p["fb_page_id"] == fb_id for p in svc.store.list_pages()):
         problems.append(EXISTS_PAGE)
-    return {"fb_page_id": fb_id, "name": name, "can_read_inbox": inbox, "can_read_insights": can_insights,
-            "problems": problems}
+    return {"fb_page_id": fb_id, "name": name, "can_read_inbox": inbox, "problems": problems}
 
 
 def h_check_token(svc, req):
@@ -518,19 +553,18 @@ def h_page_add(svc, req):
     data = req.json()
     token = _token_field(data)
     rids = _recipient_ids(data.get("recipient_ids", []))
-    info = _inspect_token(svc, token, insights=False)
+    info = _inspect_token(svc, token)
     if not info["fb_page_id"]:
         raise ApiError(400, "bad_token", info["problems"][0])
     try:
         page_id = svc.store.add_page({"fb_page_id": info["fb_page_id"], "name": info["name"] or info["fb_page_id"],
-                                      "token": token}, rids)
+                                      "token": token, "topics_enabled": 1}, rids)  # page mới: đếm chủ đề bật sẵn
     except ExistsError:
         raise ApiError(409, "exists", EXISTS_PAGE) from None
     except ValueError:
         raise _bad("Nơi nhận đã chọn không còn. Bấm Tải lại.") from None
     svc.log(f"Đã thêm page {info['name']}.", page_id=page_id)
     _quietly(svc, "bật theo dõi page", svc.runner.reload_page, page_id)
-    _quietly(svc, "đếm khách mới", svc.jobs.seed_page, page_id)
     return _page_out(svc, page_id)
 
 
@@ -602,12 +636,6 @@ def h_page_check_now(svc, req):
     _page_or_404(svc, req.ids[0])
     svc.runner.check_now(req.ids[0])
     return {"queued": True}
-
-
-def h_page_stats(svc, req):
-    _page_or_404(svc, req.ids[0])
-    import new_customer_stats
-    return new_customer_stats.summary(svc.store, req.ids[0], _today().isoformat())
 
 
 def h_page_topics(svc, req):
@@ -879,6 +907,8 @@ ROUTES = [(m, re.compile(p), fn) for m, p, fn in (
     ("GET", r"/api/state", h_state),
     ("GET", r"/api/settings", h_settings_get),
     ("PUT", r"/api/settings", h_settings_put),
+    ("POST", r"/api/update/check", h_update_check),
+    ("POST", r"/api/update/install", h_update_install),
     ("POST", r"/api/pages/check-token", h_check_token),
     ("POST", r"/api/pages", h_page_add),
     ("GET", rf"/api/pages/{_ID}", h_page_get),
@@ -886,7 +916,6 @@ ROUTES = [(m, re.compile(p), fn) for m, p, fn in (
     ("DELETE", rf"/api/pages/{_ID}", h_page_delete),
     ("POST", rf"/api/pages/{_ID}/enabled", h_page_enabled),
     ("POST", rf"/api/pages/{_ID}/check-now", h_page_check_now),
-    ("GET", rf"/api/pages/{_ID}/stats", h_page_stats),
     ("GET", rf"/api/pages/{_ID}/topics", h_page_topics),
     ("POST", rf"/api/pages/{_ID}/topics/run", h_page_topics_run),
     ("GET", r"/api/topics/keywords", h_keywords_get),

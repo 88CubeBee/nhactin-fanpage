@@ -116,8 +116,7 @@ class FriendlyTests(unittest.TestCase):
         # Facebook nói rõ thiếu quyền nào → câu báo nêu đúng tên quyền để quản lý biết bật quyền gì.
         for message, perm in (("(#200) Requires pages_messaging permission to manage the object", "pages_messaging"),
                               ("(#100) This endpoint requires the 'pages_read_engagement' permission",
-                               "pages_read_engagement"),
-                              ("(#10) Requires read_insights permission", "read_insights")):
+                               "pages_read_engagement")):
             text, sec = core.friendly_error(core.FbError(200, message))
             self.assertEqual(sec, core.HELP_PERMISSION)
             self.assertIn(perm, text)
@@ -149,6 +148,16 @@ class FriendlyTests(unittest.TestCase):
             self.assertEqual(sec, core.HELP_TOKEN)
         text, _ = core.friendly_error(core.FbError(190, "Error validating access token: Session has expired"))
         self.assertEqual(text, "Token Facebook không còn dùng được. Cần lấy token mới.")
+
+    def test_page_not_granted_to_app_is_permission_not_dead_token(self):
+        # Câu thật của Facebook khi lúc Kết nối không tick page này ở bước chọn Trang (token vẫn còn hạn).
+        real = ("Any of the pages_read_engagement, pages_manage_metadata,\n        pages_read_user_content, "
+                "pages_manage_ads, pages_show_list or\n        pages_messaging permission(s) must be granted "
+                "before impersonating a\n        user's page.")
+        text, sec = core.friendly_error(core.FbError(190, real))
+        self.assertIn("tick cả page này", text)
+        self.assertNotIn("không còn dùng được", text)
+        self.assertEqual(sec, core.HELP_PERMISSION)
 
     def test_help_sections_exist(self):
         for sec in (core.HELP_TOKEN, core.HELP_PERMISSION, core.HELP_PAGE_ID,

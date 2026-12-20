@@ -12,7 +12,6 @@
  * → từng màn hình (#/, #/them-page, #/page/{id}[/tab], #/noi-nhan, #/tu-khoa, #/cai-dat, #/nhat-ky) → định tuyến.
  */
 
-const SVG_NS = "http://www.w3.org/2000/svg";
 const STALE_TEXT = "Đã có thay đổi ở tab khác. Bấm Tải lại.";
 const GONE_TEXT = "Mở lại từ icon lá cờ ở khay (góc phải dưới màn hình), chọn “Mở giao diện”.";
 const HELP_URL = "/huong-dan";
@@ -26,8 +25,8 @@ const ROUTES = {
   log: "#/nhat-ky",
 };
 /** Thẻ trong trang của một page: đuôi #hash → tên thẻ. Đuôi rỗng = "Tổng quan". */
-const PAGE_TABS = { "": "overview", "khach-moi": "stats", "chu-de": "topics", "cai-dat": "settings" };
-const PAGE_TAB_LABEL = { overview: "Tổng quan", stats: "Khách mới", topics: "Khách hay hỏi gì", settings: "Cài đặt page" };
+const PAGE_TABS = { "": "overview", "chu-de": "topics", "cai-dat": "settings" };
+const PAGE_TAB_LABEL = { overview: "Tổng quan", topics: "Khách hay hỏi gì", settings: "Cài đặt page" };
 const NAV_OF_ROUTE = {
   overview: "tong-quan", addPage: "tong-quan", page: "tong-quan",
   recipients: "noi-nhan", keywords: "tu-khoa", settings: "cai-dat", log: "nhat-ky",
@@ -40,11 +39,6 @@ const STATUS_LABEL = {
   warn: "Có trục trặc",
   error: "Lỗi – cần xử lý",
   no_recipient: "Chưa có nơi nhận",
-};
-const SOURCE_LABEL = {
-  api: "Nguồn: số của Facebook",
-  self: "Nguồn: app tự đếm (gần đúng)",
-  mixed: "Nguồn: số của Facebook + app tự đếm",
 };
 const SKIP_TOPIC = "_bỏ qua";
 const EXISTS_PAGE = "Page này đã có trong danh sách";
@@ -87,7 +81,10 @@ async function api(method, path, body, rawBody) {
   const type = res.headers.get("Content-Type") || "";
   const data = type.startsWith("application/json") ? await res.json().catch(() => null) : null;
   if (res.ok) {
-    if (path === "/api/state" && data) setTabIcon(data.tray_state);
+    if (path === "/api/state" && data) {
+      setTabIcon(data.tray_state);
+      setUpdateDot(data.app && data.app.update);
+    }
     return data;
   }
   const code = (data && data.code) || "";
@@ -109,6 +106,195 @@ function setTabIcon(trayState) {
   const icon = document.querySelector('link[rel="icon"]');
   const want = TAB_ICONS[trayState] || TAB_ICON_DEFAULT;
   if (icon && icon.getAttribute("href") !== want) icon.href = want;
+}
+
+// ------------------------------------------------------------------ dấu hiệu "có bản mới" (nhỏ, không chặn việc gì)
+
+/** Chấm nhỏ cạnh mục "Cài đặt" trên menu. update = app.update của /api/state (null: đang dùng bản mới nhất hoặc
+ *  đã tắt kiểm tra bản mới → không có chấm). */
+function setUpdateDot(update) {
+  const navItem = document.querySelector('#nav a[data-route="cai-dat"]');
+  if (!navItem) return;
+  const old = navItem.querySelector(".nav-dot");
+  const label = update ? `Có bản mới ${update.version}` : "";
+  if (old && old.title === label) return;
+  if (old) old.remove();
+  if (update) navItem.append(el("span", { class: "nav-dot", title: label, attrs: { role: "img", "aria-label": label } }));
+}
+
+/** Bấm "có bản X" / "Xem thay đổi": tới Cài đặt → khối Bản mới (đang ở Cài đặt thì chỉ cuộn tới). */
+let scrollToUpdates = false;
+function goToUpdates(ev) {
+  const block = document.getElementById("ban-moi");
+  if (location.hash === ROUTES.settings && block) {
+    ev.preventDefault();
+    block.scrollIntoView({ block: "start" });
+    return;
+  }
+  scrollToUpdates = true; // viewSettings cuộn tới khối Bản mới khi dựng xong
+}
+
+/** Dòng phiên bản: "v2.1.0"; có bản mới thì "v2.1.0 · có bản 2.3.0", bấm vào là tới khối Bản mới. */
+function versionLine(appInfo) {
+  const current = `v${appInfo.version}`;
+  if (!appInfo.update) return el("span", { text: current });
+  return el("a", { href: ROUTES.settings, class: "version-link", text: `${current} · có bản ${appInfo.update.version}`,
+    events: { click: goToUpdates } });
+}
+
+/** Thay đổi của từng bản mới hơn (mới nhất trên cùng): số bản, câu tóm tắt, các tiêu đề thay đổi, link GitHub. */
+function releaseNotes(releases) {
+  return (releases || []).map((r) => {
+    const notes = r.notes || {};
+    const items = notes.items || [];
+    return el("article", { class: "release" },
+      el("h3", { text: r.version }),
+      notes.summary ? el("p", { text: notes.summary }) : null,
+      items.length ? el("ul", {}, items.map((t) => el("li", { text: t }))) : null,
+      el("a", { href: r.url, target: "_blank", rel: "noopener", text: "Xem đủ trên GitHub ↗" }));
+  });
+}
+
+// ------------------------------------------------------------------ tải và cài bản mới (chỉ khi người dùng bấm)
+
+const INSTALL_BUSY = ["downloading", "verifying", "installing", "restarting"];
+/** Lỗi mà bấm cài lại không giúp được (bản mới đã nằm sẵn ở chỗ exe, hoặc cần người dùng tự xử lý). Bản mới không
+ *  mở lên (launch / no_restart) thì app đã trả bản cũ về chỗ → vẫn bấm thử lại được. */
+const INSTALL_DONE_CODES = ["kept_new", "swap_broken", "installed"];
+/** Hỏi tiến độ lỗi liên tiếp chừng này lần (khi chưa tới bước mở bản mới) → thôi chờ, báo mất kết nối. */
+const INSTALL_POLL_FAILS = 5;
+/** Bản đang mở lên thay app này: tab này sắp mất kết nối/phiên cũ → báo "đang mở bản mới" thay vì "phiên hết". */
+let restartingTo = null;
+
+function restartedText(version) {
+  return `Bản ${version} tự mở giao diện trong một tab mới. Có thể đóng tab này. ` +
+    "Không thấy tab mới: bấm icon lá cờ ở khay, chọn “Mở giao diện”.";
+}
+
+function installText(st) {
+  switch (st.state) {
+    case "downloading": return `Đang tải bản ${st.version}… ${st.percent}%`;
+    case "verifying": return "Đang kiểm tra file tải về…";
+    case "installing": return `Đang cài bản ${st.version}…`;
+    case "restarting": return `Đang mở bản ${st.version}: app tắt rồi tự mở lại, giao diện mới mở trong tab mới.`;
+    default: return st.error || "Chưa cài được.";
+  }
+}
+
+/**
+ * Khối "Tải và cài bản X" trong Cài đặt → Bản mới. appInfo = app của /api/state (can_install, install).
+ * Bản chạy từ mã nguồn: chỉ ghi chú. Bấm nút → hộp xác nhận của app → POST /api/update/install → hỏi tiến độ
+ * mỗi giây qua /api/state. Lỗi: câu dễ hiểu + link tải tay. Trả { node, setReleases(releases) }.
+ */
+function installBlock(appInfo) {
+  const node = el("div", { class: "install" });
+  let releases = [];
+  let last = appInfo.install || null;
+  let poll = null;
+  let fails = 0;
+
+  function stopPoll() {
+    if (poll) clearInterval(poll);
+    poll = null;
+  }
+
+  function progressView(st) {
+    const busy = INSTALL_BUSY.includes(st.state);
+    return [
+      el("p", { class: busy ? "msg" : "msg error", role: "status", attrs: { "aria-live": "polite" }, text: installText(st) }),
+      busy ? el("progress", { max: 100, value: st.state === "downloading" ? st.percent : 100,
+        attrs: { "aria-label": "Tiến độ tải và cài" } }) : null,
+      !busy && st.manual_url ? el("p", {}, el("a", { href: st.manual_url, target: "_blank", rel: "noopener",
+        text: "Tải tay ở GitHub ↗" })) : null,
+    ];
+  }
+
+  function installButton(rel) {
+    const btn = button(`Tải và cài bản ${rel.version}`, async () => {
+      const ok = await askConfirm({ title: `Tải và cài bản ${rel.version}?`, ok: "Tải và cài",
+        text: `App sẽ tải bản ${rel.version} từ GitHub và kiểm tra file. Đúng thì app tắt rồi tự mở lại bằng bản ` +
+          `${rel.version}; page, nơi nhận và cài đặt giữ nguyên. App vẫn nhắc tin trong lúc tải, chỉ ngừng vài giây lúc mở lại.` });
+      if (!ok) return;
+      btn.disabled = true;
+      try {
+        const r = await api("POST", "/api/update/install", { version: rel.version });
+        follow(r.install);
+      } catch (e) {
+        if (e.status === 401) return;
+        if (e.code === "busy") {  // đã bấm ở tab khác: hiện tiến độ của lượt đang chạy
+          const s = await api("GET", "/api/state").catch(() => null);
+          if (s && s.app.install) {
+            follow(s.app.install);
+            return;
+          }
+        }
+        draw({ state: "error", version: rel.version, code: e.code, error: e.message, manual_url: rel.url });
+      }
+    }, "primary");
+    return btn;
+  }
+
+  function draw(st) {
+    last = st;
+    const latest = releases[0];
+    if (!latest && !st) {
+      node.replaceChildren();
+      return;
+    }
+    if (!appInfo.can_install) {
+      node.replaceChildren(el("p", { class: "small muted",
+        text: "Nút “Tải và cài” chỉ có ở bản exe (app này đang chạy từ mã nguồn): dùng “Cách lên bản mới”." }));
+      return;
+    }
+    const busy = st && INSTALL_BUSY.includes(st.state);
+    const done = st && INSTALL_DONE_CODES.includes(st.code);
+    let action = null;
+    if (latest && !latest.asset) {
+      action = el("p", { class: "small muted", text: `Bản ${latest.version} chưa có file cài tự động: dùng “Cách lên bản mới”.` });
+    } else if (latest && !busy && !done) {
+      action = el("div", { class: "row" }, installButton(latest));
+    }
+    node.replaceChildren(...[action, ...(st ? progressView(st) : [])].filter(Boolean));
+  }
+
+  async function tick() {
+    try {
+      const s = await api("GET", "/api/state");
+      fails = 0;
+      const st = s.app.install;
+      if (st && st.state === "restarting") restartingTo = st.version;
+      draw(st);
+      if (!st || !INSTALL_BUSY.includes(st.state)) stopPoll();
+    } catch (e) {
+      // Bản cũ đã tắt (mất kết nối) → bản mới tự mở tab mới. 401 (phiên cũ hết) đã được api() → showGone() xử lý.
+      fails += 1;
+      if (restartingTo && fails >= 2) {
+        stopPoll();
+        showGone(`Đang mở bản ${restartingTo}`, restartedText(restartingTo));
+      } else if (!restartingTo && fails >= INSTALL_POLL_FAILS) {
+        // app tắt giữa lúc tải/cài: không để thanh tiến độ đứng mãi
+        stopPoll();
+        draw({ ...(last || {}), state: "error", code: "network", error: e.message });
+      }
+    }
+  }
+
+  function follow(st) {
+    draw(st);
+    if (st && INSTALL_BUSY.includes(st.state) && !poll) {
+      poll = setInterval(tick, 1000);
+      timers.push(poll);  // đổi màn hình thì dừng hỏi; quay lại Cài đặt thì hỏi tiếp từ trạng thái của /api/state
+    }
+  }
+
+  follow(last);
+  return {
+    node,
+    setReleases(list) {
+      releases = list || [];
+      draw(last);
+    },
+  };
 }
 
 // Mọi lần gọi /api/state đều cập nhật icon; màn hình không tự hỏi trạng thái thì hỏi nhẹ mỗi 15 giây.
@@ -143,13 +329,6 @@ function el(tag, props, ...children) {
     } else node[key] = value;
   }
   return append(node, children);
-}
-
-function svg(tag, attrs, text) {
-  const node = document.createElementNS(SVG_NS, tag);
-  for (const [key, value] of Object.entries(attrs || {})) node.setAttribute(key, String(value));
-  if (text !== undefined) node.textContent = String(text);
-  return node;
 }
 
 function button(text, click, cls) {
@@ -287,11 +466,6 @@ function dayLabel(start) {
   return d && m ? `${d}/${m}` : String(start);
 }
 
-function monthLabel(start) {
-  const [y, m] = String(start).split("-");
-  return m ? `T${Number(m)}/${String(y).slice(2)}` : String(start);
-}
-
 /** "2026-12-08" → "08/12–14/12" (tuần thứ Hai → Chủ nhật). */
 function weekRange(start) {
   const [y, m, d] = String(start).split("-").map(Number);
@@ -413,38 +587,7 @@ function zaloPreview(text, botName) {
   return { node, set: (t) => { bubble.textContent = t || ""; } };
 }
 
-// ------------------------------------------------------------------ biểu đồ
-
-/**
- * Biểu đồ cột đứng: items = [{label, value}].
- * width = bề rộng thật của khung (đo bằng clientWidth) → chữ trong SVG giữ đúng cỡ trên điện thoại.
- * compact: thấp, không ghi số trên cột. dense: khung hẹp → chỉ ghi nhãn cách một cột.
- */
-function barChart(items, opts) {
-  const o = opts || {};
-  const W = Math.max(280, Math.min(760, Math.round(o.width || 640)));
-  const H = o.compact ? 96 : 220;
-  const padX = 8, padTop = o.compact ? 6 : 20, padBottom = 24;
-  const dense = o.dense || (W / Math.max(1, items.length)) < 44;
-  const max = Math.max(1, ...items.map((i) => Number(i.value) || 0));
-  const slot = (W - padX * 2) / Math.max(1, items.length);
-  const bw = Math.min(42, slot * 0.6);
-  const label = items.map((i) => `${i.label}: ${num(i.value)}`).join(", ");
-  const chart = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: o.compact ? "chart compact" : "chart", role: "img",
-    "aria-label": `${o.title || "Khách mới"} – ${label}` });
-  chart.append(svg("line", { x1: padX, y1: H - padBottom, x2: W - padX, y2: H - padBottom, class: "axis" }));
-  items.forEach((item, i) => {
-    const v = Number(item.value) || 0;
-    const h = v ? Math.max(2, Math.round((H - padTop - padBottom) * v / max)) : 2;
-    const x = padX + i * slot + (slot - bw) / 2;
-    const y = H - padBottom - h;
-    chart.append(svg("rect", { x: x.toFixed(1), y, width: bw.toFixed(1), height: h, rx: 3, class: v ? "bar" : "bar empty" }));
-    if (!o.compact) chart.append(svg("text", { x: (x + bw / 2).toFixed(1), y: y - 5, "text-anchor": "middle", class: "value" }, num(v)));
-    const showLabel = !dense || (items.length - 1 - i) % 2 === 0;
-    if (showLabel) chart.append(svg("text", { x: (x + bw / 2).toFixed(1), y: H - 7, "text-anchor": "middle" }, item.label));
-  });
-  return chart;
-}
+// ------------------------------------------------------------------ xếp hạng chủ đề
 
 /** Danh sách xếp hạng chủ đề bằng HTML (chữ tự xuống dòng, đọc được trên điện thoại). */
 function rankList(topics) {
@@ -688,27 +831,26 @@ function overviewList(state, msg) {
     el("ul", { class: "page-list" }, pages.map((p) => pageCard(p, msg))));
 }
 
-/** Dải "Có bản mới" (app tự hỏi GitHub mỗi ngày; null = đang dùng bản mới nhất hoặc đã tắt kiểm tra). */
-function updateBanner(app) {
-  if (!app.update) return null;
-  return el("div", { class: "banner" },
-    el("span", { text: `🆕 Có bản mới ${app.update.version} (máy này đang dùng ${app.version}).` }),
-    el("span", { class: "row" },
-      el("a", { href: app.update.url, target: "_blank", rel: "noopener", text: "Tải bản mới ↗" }),
-      el("a", { href: "/huong-dan#len-2", target: "_blank", rel: "noopener", text: "Cách lên bản mới" })));
+/** Một dòng nhỏ "Có bản mới" ở Tổng quan (app tự hỏi GitHub mỗi ngày; null = đang dùng bản mới nhất hoặc đã tắt
+ *  kiểm tra). Thay đổi chi tiết nằm ở Cài đặt → Bản mới. */
+function updateNote(appInfo) {
+  if (!appInfo.update) return null;
+  return el("p", { class: "update-note" }, `🆕 Có bản mới ${appInfo.update.version}. `,
+    el("a", { href: ROUTES.settings, text: "Xem thay đổi", events: { click: goToUpdates } }));
 }
 
 async function viewOverview(route, seq) {
   const state = await api("GET", "/api/state");
   if (seq !== renderSeq) return;
   const msg = msgBox();
-  const banners = el("div", {}, updateBanner(state.app), (state.app.banners || []).map((b) => el("div", { class: "banner", text: b })));
+  const banners = el("div", {}, updateNote(state.app), (state.app.banners || []).map((b) => el("div", { class: "banner", text: b })));
   const list = el("div", {}, overviewList(state, msg));
   const addBtn = button("+ Thêm page", () => { location.hash = ROUTES.addPage; }, "primary");
   addBtn.hidden = !(state.pages || []).length;
   app.replaceChildren(el("div", {},
     el("div", { class: "page-head" },
-      el("div", {}, el("h1", { text: "Tổng quan" }), el("p", { class: "muted", text: [state.app.station ? `Tên hiển thị: ${state.app.station}` : "", `Bản ${state.app.version}`].filter(Boolean).join(" · ") })),
+      el("div", {}, el("h1", { text: "Tổng quan" }),
+        el("p", { class: "muted" }, state.app.station ? `Tên hiển thị: ${state.app.station} · ` : "", versionLine(state.app))),
       addBtn),
     banners, msg, list));
   // Hỏi lại mỗi 3 giây: chỉ thay danh sách, giữ nguyên thông báo (lỗi bật/tắt không bị xoá mất).
@@ -759,9 +901,7 @@ async function viewAddPage(route, seq) {
       return;
     }
     const lines = el("ul", { class: "check-lines" },
-      el("li", { text: r.can_read_inbox ? "✔ Đọc được hộp thư" : "✖ Chưa đọc được hộp thư" }),
-      el("li", { text: r.can_read_insights ? "✔ Xem được số khách mới của Facebook"
-        : "ℹ Facebook chưa cho xem số khách mới – app sẽ tự đếm." }));
+      el("li", { text: r.can_read_inbox ? "✔ Đọc được hộp thư" : "✖ Chưa đọc được hộp thư" }));
     const card = el("div", { class: "card" },
       el("h2", { text: `✔ ${r.name}` }), lines,
       el("p", { class: "small muted", text: `Page ID: ${r.fb_page_id}` }),
@@ -795,7 +935,7 @@ async function viewAddPage(route, seq) {
   token.focus();
 }
 
-// ------------------------------------------------------------------ #/page/{id}[/khach-moi|/chu-de|/cai-dat]
+// ------------------------------------------------------------------ #/page/{id}[/chu-de|/cai-dat]
 
 async function viewPage(route, seq) {
   const [page, recipients, settings, state, bots] = await Promise.all([
@@ -925,33 +1065,12 @@ async function tabOverview(ctx, box) {
       el("div", { class: "kpi" }, luot, el("span", { class: "name", text: "lượt nhắn chưa đọc" }))),
     when, offNote));
 
-  const statsCard = el("section", { class: "card" }, cardHead("Khách mới"), el("p", { class: "muted", text: "Đang tải…" }));
   const topicsCard = el("section", { class: "card" }, cardHead("Khách hay hỏi gì"), el("p", { class: "muted", text: "Đang tải…" }));
-  grid.append(statsCard, topicsCard, sendToCard(ctx));
+  grid.append(topicsCard, sendToCard(ctx));
 
-  const [stats, topics] = await Promise.all([
-    api("GET", `/api/pages/${p.id}/stats`).catch((e) => e),
-    p.topics_enabled ? api("GET", `/api/pages/${p.id}/topics?kind=week`).catch((e) => e) : null]);
+  const topics = p.topics_enabled ? await api("GET", `/api/pages/${p.id}/topics?kind=week`).catch((e) => e) : null;
   if (ctx.seq !== renderSeq) return;
-  fillStatsCard(statsCard, stats, p);
   fillTopicsCard(topicsCard, topics, ctx, box);
-}
-
-function fillStatsCard(card, s, p) {
-  if (s instanceof Error) {
-    card.replaceChildren(cardHead("Khách mới"), el("p", { class: "msg error", text: s.message }));
-    return;
-  }
-  const chartBox = el("div", { class: "chart-box" });
-  card.replaceChildren(cardHead("Khách mới"),
-    el("div", { class: "kpis" },
-      el("div", { class: "kpi" }, el("span", { class: "value", text: num(s.this_week) }), el("span", { class: "name", text: "tuần này" })),
-      el("div", { class: "kpi" }, el("span", { class: "value", text: num(s.this_month) }), el("span", { class: "name", text: "tháng này" }))),
-    chartBox,
-    el("p", { class: "small muted", text: `TB 4 tuần: ${num(s.avg_4w)} · ${SOURCE_LABEL[s.source] || ""}` }),
-    el("p", { class: "small" }, link("Xem chi tiết →", pageHash(p.id, "stats"))));
-  const weeks = (s.weeks || []).slice(-8).map((x) => ({ label: dayLabel(x.start), value: x.value }));
-  if (weeks.length) chartBox.append(barChart(weeks, { compact: true, width: chartBox.clientWidth, title: "Khách mới 8 tuần" }));
 }
 
 /** Kỳ nên hiện ở thẻ tóm tắt: tuần mới nhất, hoặc tuần trước nếu tuần này chưa có tin nào. */
@@ -1010,33 +1129,6 @@ function sendToCard(ctx) {
       botLine(g.bot, "gửi tới:"),
       el("ul", { class: "chips" }, g.items.map((r) => el("li", { class: "chip", text: `${recipientIcon(r)} ${recipientName(r)}` }))))),
     el("p", { class: "small muted", text: how }), edit);
-}
-
-// --- thẻ "Khách mới"
-
-async function tabStats(ctx, box) {
-  const s = await api("GET", `/api/pages/${ctx.page.id}/stats`);
-  const chartBox = el("div", { class: "chart-box" });
-  let kind = "weeks";
-  function showChart() {
-    const items = (s[kind] || []).map((x) => ({
-      label: kind === "weeks" ? dayLabel(x.start) : monthLabel(x.start), value: x.value }));
-    const width = chartBox.clientWidth;
-    chartBox.replaceChildren(items.length
-      ? barChart(items, { width, dense: width > 0 && width < 480, title: kind === "weeks" ? "Khách mới 12 tuần" : "Khách mới 6 tháng" })
-      : emptyState({ icon: "📊", title: "Chưa có số liệu", text: "Số khách mới hiện sau khi app chạy được ít ngày." }));
-  }
-  const kpi = (name, value) => el("div", { class: "kpi" },
-    el("span", { class: "value", text: num(value) }), el("span", { class: "name", text: name }));
-  box.replaceChildren(el("section", { class: "card" },
-    cardHead("Khách mới"),
-    el("div", { class: "kpis four" },
-      kpi("Tuần này", s.this_week), kpi("Tháng này", s.this_month),
-      kpi("TB 4 tuần gần nhất", s.avg_4w), kpi("TB 3 tháng gần nhất", s.avg_3m)),
-    toolbar([segmented([["weeks", "12 tuần"], ["months", "6 tháng"]], kind, (k) => { kind = k; showChart(); }, "Khoảng thời gian")], []),
-    chartBox,
-    el("p", { class: "small muted", text: SOURCE_LABEL[s.source] || "" })));
-  showChart();
 }
 
 // --- thẻ "Khách hay hỏi gì"
@@ -1259,7 +1351,7 @@ async function tabSettings(ctx, box) {
       el("p", { class: "muted", text: "App ngừng theo dõi page này. Nơi nhận Zalo vẫn giữ lại." }), delBtn, delMsg));
 }
 
-const TABS = { overview: tabOverview, stats: tabStats, topics: tabTopics, settings: tabSettings };
+const TABS = { overview: tabOverview, topics: tabTopics, settings: tabSettings };
 
 // ------------------------------------------------------------------ #/noi-nhan
 
@@ -1750,6 +1842,29 @@ async function viewSettings(route, seq) {
     render();
   }), "primary");
   const bar = saveBar(saveBtn, msg);
+
+  // --- Bản mới: nút kiểm tra ngay + khung thay đổi cuộn tại chỗ (không thuộc thanh Lưu)
+  const updMsg = msgBox();
+  const versionText = el("span", {}, versionLine(state.app));
+  const notesBox = el("div", { class: "release-notes", tabIndex: 0,
+    attrs: { role: "region", "aria-label": "Thay đổi của các bản mới" } });
+  const install = installBlock(state.app);
+  const showReleases = (releases) => {
+    notesBox.replaceChildren(...releaseNotes(releases));
+    notesBox.hidden = !(releases && releases.length);
+    install.setReleases(releases);
+  };
+  showReleases(state.app.update ? state.app.update.releases : []);
+  const checkBtn = button("Kiểm tra bản mới", () => act(checkBtn, updMsg, async () => {
+    say(updMsg, "Đang hỏi GitHub…");
+    const r = await api("POST", "/api/update/check");
+    showReleases(r.releases);
+    setUpdateDot(r.update);
+    versionText.replaceChildren(versionLine({ version: r.current, update: r.releases.length ? { version: r.latest } : null }));
+    say(updMsg, r.releases.length ? `Có ${r.releases.length} bản mới hơn, mới nhất là ${r.latest}.`
+      : `Đang dùng bản mới nhất (${r.current}).`, "ok");
+  }));
+
   const form = el("div", { class: "form" },
     el("section", { class: "card" }, cardHead("Tên hiển thị"),
       field("Tên hiển thị cuối tin", station, "Dòng cuối tin bật/tắt/thoát, vd “— Giám thị”. Để biết tin từ máy/người nào (tối đa 40 ký tự).")),
@@ -1760,10 +1875,13 @@ async function viewSettings(route, seq) {
       remind.node, cleared.node),
     statusSamplesCard(notify, samples, botLabel(bot)),
     el("section", { class: "card" }, cardHead("Khởi động cùng Windows"), autostart.node),
-    el("section", { class: "card" }, cardHead("Bản mới"),
-      el("p", { class: "muted", text: `Máy này đang dùng bản ${state.app.version}.` }),
+    el("section", { class: "card", id: "ban-moi" }, cardHead("Bản mới"),
+      el("p", { class: "muted" }, "Phiên bản đang dùng: ", versionText),
       checkUpdates.node,
-      el("p", { class: "small", text: "Có bản mới: hiện thông báo ở Tổng quan và gửi 1 tin Zalo (nếu bật báo Zalo ở trên). App chỉ hỏi GitHub số phiên bản, không tự tải hay cài gì." })),
+      el("div", { class: "row" }, checkBtn,
+        el("a", { href: `${HELP_URL}#len-2`, target: "_blank", rel: "noopener", text: "Cách lên bản mới" })), updMsg,
+      notesBox, install.node,
+      el("p", { class: "small", text: "Có bản mới: hiện chấm nhỏ cạnh mục Cài đặt, dòng phiên bản và gửi 1 tin Zalo (nếu bật báo Zalo ở trên). App không tự tải hay cài gì: chỉ tải và cài khi bạn bấm nút “Tải và cài”." })),
     bar.node);
   watchDirty(form, bar);
 
@@ -1778,6 +1896,10 @@ async function viewSettings(route, seq) {
     el("section", { class: "card danger-zone" }, cardHead("Thoát app"),
       el("p", { class: "muted", text: "Thoát hẳn thì app ngừng nhắc tin cho mọi page cho tới khi mở lại." }),
       button("Thoát app", quitApp, "danger"))));
+  if (scrollToUpdates) {
+    scrollToUpdates = false;
+    document.getElementById("ban-moi").scrollIntoView({ block: "start" });
+  }
 }
 
 // ------------------------------------------------------------------ #/nhat-ky
@@ -1818,9 +1940,14 @@ const VIEWS = {
 
 function parseRoute() {
   const hash = location.hash || ROUTES.overview;
-  // #/page/{id}, #/page/{id}/khach-moi, #/page/{id}/chu-de, #/page/{id}/cai-dat
+  // #/page/{id}, #/page/{id}/chu-de, #/page/{id}/cai-dat
+  // Thẻ Khách mới đã bỏ: link cũ #/page/{id}/khach-moi mở Tổng quan của page (đổi luôn địa chỉ trên thanh).
   const pageMatch = hash.match(/^#\/page\/(\d+)(?:\/(khach-moi|chu-de|cai-dat))?\/?$/);
-  if (pageMatch) return { name: "page", id: Number(pageMatch[1]), tab: PAGE_TABS[pageMatch[2] || ""] };
+  if (pageMatch) {
+    const id = Number(pageMatch[1]);
+    if (pageMatch[2] === "khach-moi") history.replaceState(null, "", pageHash(id, "overview"));
+    return { name: "page", id, tab: PAGE_TABS[pageMatch[2]] || "overview" };
+  }
   for (const [name, value] of Object.entries(ROUTES)) {
     if (name !== "page" && hash === value) return { name };
   }
@@ -1857,6 +1984,10 @@ function showStale() {
 }
 
 function showGone(title, text) {
+  if (restartingTo && !title) {  // phiên cũ hết vì bản mới đã lên thay app này
+    title = `Đang mở bản ${restartingTo}`;
+    text = restartedText(restartingTo);
+  }
   stopped = true;
   stopTimers();
   setTabIcon("off");

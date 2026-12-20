@@ -2,9 +2,18 @@
 
 ## [Unreleased]
 
-- **Tự báo khi có bản mới.** Mỗi ngày app hỏi GitHub một lần (chỉ hỏi số phiên bản, không tự tải hay cài gì). Có bản mới: *Tổng quan* hiện dải "🆕 Có bản mới" kèm link **Tải bản mới** và **Cách lên bản mới**; nơi nhận Zalo nhận **1 tin** `🆕 CÓ BẢN MỚI …` cho mỗi bản (theo công tắc báo trạng thái app). Tắt ở *Cài đặt → Bản mới*. Mất mạng thì thử lại sau 1 giờ.
-- **Hiện số bản đang dùng** ở đầu trang *Tổng quan* và *Cài đặt → Bản mới*.
-- **Hướng dẫn có link tải.** Bước cài lần đầu và mục *Lên bản mới* có link tới trang tải bản mới nhất; chân trang có link các bản phát hành.
+Biết ngay có bản mới, xem thay đổi và cài bằng một nút bấm; bỏ "Khách mới" để app tập trung vào nhắc tin.
+
+- **Báo khi có bản mới, không làm phiền.** Mỗi ngày app hỏi GitHub một lần. Có bản mới: chấm nhỏ cạnh mục *Cài đặt*, dòng phiên bản ghi `v2.1.0 · có bản X` (đầu *Tổng quan* và *Cài đặt*), một dòng "🆕 Có bản mới" ở *Tổng quan*; nơi nhận Zalo nhận **1 tin** `🆕 CÓ BẢN MỚI …` cho mỗi bản, không kèm link tải (theo công tắc báo trạng thái app). Tắt kiểm tra hằng ngày ở *Cài đặt → Bản mới*. Mất mạng thì thử lại sau 1 giờ.
+- **Xem thay đổi của mọi bản mới hơn.** *Cài đặt → Bản mới* có khung cuộn liệt kê từng bản mới hơn bản đang dùng (mới nhất trên cùng): câu tóm tắt, các tiêu đề thay đổi, link "Xem đủ trên GitHub".
+- **Nút Kiểm tra bản mới.** Hỏi GitHub ngay, báo "Đang dùng bản mới nhất" hoặc lỗi rõ ràng; vẫn dùng được khi đã tắt kiểm tra hằng ngày.
+- **Nút Tải và cài bản X** (chỉ bản exe). Bấm và xác nhận thì app tải zip từ GitHub, kiểm kích thước + SHA-256 với số GitHub công bố, thay exe tại chỗ; bản mới tự thay bản cũ, giữ nguyên cài đặt và mở giao diện trong tab mới. File sai thì không cài, app vẫn chạy bản cũ; lỗi thì có link tải tay. Thư mục không ghi được (vd `Program Files`) thì hướng dẫn tải tay. Không có gì được tải hay cài nếu chưa bấm.
+- **Bỏ "Khách mới".** Bỏ tab, thẻ, API và việc nền hằng ngày của thống kê khách mới; không còn dùng quyền `read_insights`. Lý do: không phải việc chính (nhắc tin), Meta Business Suite đã có số này, và số của app thường là 0 gây hiểu lầm. Hai bảng `seen_conversations`, `daily_new_customers` vẫn giữ trong `nhactin.db` (không dùng nữa) để quay lại bản 2.1 vẫn chạy đủ. Link cũ tới thẻ Khách mới mở *Tổng quan* của page. "Khách hay hỏi gì" giữ nguyên.
+- **Hướng dẫn cập nhật.** Mục *Lên bản mới* chỉ cách dùng nút Tải và cài, vẫn giữ cách tải tay; bước cài lần đầu có link tới trang tải bản mới nhất; chân trang có link các bản phát hành.
+
+- **Khách hay hỏi gì bật sẵn cho page mới thêm.** Page đã có giữ nguyên như cũ. App chỉ đọc tin để đếm, không làm tin thành "đã xem" với khách.
+- **Xem trước bản mới khi phát triển:** `scripts\xem_truoc_ban_moi.bat` dựng máy chủ GitHub giả để xem và bấm thử toàn bộ luồng bản mới trước khi phát hành.
+- Thêm page thứ 2 bằng token chưa được cấp quyền với page đó: app báo đúng "chưa được cấp quyền với page này" kèm cách tick page khi bấm Kết nối, thay cho câu sai "Token không còn dùng được".
 
 ## [2.1.0] – 2026-12-19
 

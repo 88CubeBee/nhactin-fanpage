@@ -1,10 +1,10 @@
 """Thay đổi của core.py cho bản 2.0: thư mục dữ liệu cách ly, bỏ dòng "Máy:", biến {tram},
-_expanded_ok theo từng page, conv_ids, và 3 hàm đọc Facebook mới (thống kê, nội dung tin khách, danh sách hội thoại)."""
+_expanded_ok theo từng page, tổng hợp tin chưa đọc hôm nay và hàm đọc nội dung tin khách."""
 import inspect
 import os
 import sys
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -14,7 +14,7 @@ fake_servers.isolate_env()
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 
 import core  # noqa: E402
-from fake_servers import Handler, start_fake_server  # noqa: E402
+from fake_servers import start_fake_server  # noqa: E402
 
 VN = core.VN_TZ
 
@@ -116,7 +116,7 @@ class TemplateVarTests(unittest.TestCase):
 
 
 class SummarizeTests(unittest.TestCase):
-    def test_conv_ids_lists_every_conversation_updated_today(self):
+    def test_counts_unread_until_first_conversation_before_today(self):
         since = core.start_of_today_utc(t("2026-12-05T11:00"))
         page = [
             {"id": "t_1", "unread_count": 2, "updated_time": "2026-12-05T03:54:00+0000"},
@@ -124,8 +124,8 @@ class SummarizeTests(unittest.TestCase):
             {"id": "t_3", "unread_count": 1, "updated_time": "2026-12-04T10:00:00+0000"},   # hôm qua → dừng
         ]
         r = core.summarize_today([page], since)
-        self.assertEqual(r["conv_ids"], ["t_1", "t_2"])
-        self.assertEqual((r["khach"], r["tin"]), (1, 2))
+        self.assertEqual((r["khach"], r["tin"], r["tu_hom_qua"]), (1, 2, 0))
+        self.assertEqual(set(r), {"khach", "tin", "times", "tu_hom_qua"})
 
 
 class FakeGraphTests(unittest.TestCase):
@@ -149,24 +149,6 @@ class FakeGraphTests(unittest.TestCase):
         self.assertIsNone(r["times"])
         self.assertFalse(core._expanded_ok["1566"])
         self.assertTrue(core._expanded_ok.get("other", True))
-
-    def test_fetch_summary_returns_conv_ids(self):
-        r = core.fetch_summary("1566", "GOOD", now=t("2026-12-05T11:00"))
-        self.assertEqual(r["conv_ids"], ["t_1"])
-
-    def test_insights_days_and_unix_params(self):
-        got = core.fetch_insights_new_conversations("1566", "GOOD", "2026-12-04", "2026-12-05")
-        self.assertEqual(got, {"2026-12-04": 3, "2026-12-05": 5})
-        q = Handler.last_insights_query
-        since, until = int(q["since"][0]), int(q["until"][0])
-        self.assertEqual(since, int(t("2026-12-04T00:00").timestamp()))
-        self.assertEqual(until, int(t("2026-12-06T00:00").timestamp()))
-        self.assertEqual(q["metric"], ["page_messages_new_conversations_unique"])
-
-    def test_insights_refused(self):
-        with self.assertRaises(core.FbError) as cm:
-            core.fetch_insights_new_conversations("1566", "NOINSIGHTS", "2026-12-04", "2026-12-05")
-        self.assertEqual(cm.exception.code, 10)
 
     def test_customer_messages_only_customer_text(self):
         msgs, truncated = core.fetch_customer_messages(
@@ -203,28 +185,11 @@ class FakeGraphTests(unittest.TestCase):
         self.assertEqual(len(calls), 2)
         self.assertEqual(len(msgs), 4)
 
-    def test_conversation_ids(self):
-        got = core.fetch_conversation_ids("1566", "GOOD", day_start_utc("2026-12-05"))
-        self.assertEqual([c for c, _ in got], ["t_1", "t_2"])
-        self.assertTrue(all(isinstance(ts, datetime) and ts.tzinfo for _, ts in got))
-        got = core.fetch_conversation_ids("1566", "GOOD", day_start_utc("2026-12-04"))
-        self.assertEqual([c for c, _ in got], ["t_1", "t_2", "t_3"])     # đi qua trang thứ 2
-
-    def test_conversation_ids_max_pages(self):
-        got = core.fetch_conversation_ids("1566", "GOOD", day_start_utc("2026-12-04"), max_pages=1)
-        self.assertEqual([c for c, _ in got], ["t_1", "t_2"])
-
     def test_token_never_in_error(self):
-        for call in (
-            lambda: core.fetch_insights_new_conversations("1566", "BADTOKEN", "2026-12-04", "2026-12-05"),
-            lambda: core.fetch_customer_messages("1566", "BADTOKEN", day_start_utc("2026-12-05"),
-                                                 day_start_utc("2026-12-06")),
-            lambda: core.fetch_conversation_ids("1566", "BADTOKEN", day_start_utc("2026-12-05")),
-        ):
-            with self.assertRaises(core.FbError) as cm:
-                call()
-            self.assertTrue(cm.exception.is_token_error)
-            self.assertNotIn("BADTOKEN", str(cm.exception))
+        with self.assertRaises(core.FbError) as cm:
+            core.fetch_customer_messages("1566", "BADTOKEN", day_start_utc("2026-12-05"), day_start_utc("2026-12-06"))
+        self.assertTrue(cm.exception.is_token_error)
+        self.assertNotIn("BADTOKEN", str(cm.exception))
 
 
 if __name__ == "__main__":

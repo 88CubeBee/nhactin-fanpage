@@ -248,9 +248,12 @@ class HelpPageTests(unittest.TestCase):
             self.assertIn(f'id="b{i}"', HELP_HTML)
 
     def test_describes_version_2(self):
-        for words in ("Mở giao diện", "Thoát hẳn", "Thêm page", "Tên hiển thị", "khách mới",
-                      "Khách hay hỏi gì", "0 giờ", "1.x"):
+        for words in ("Mở giao diện", "Thoát hẳn", "Thêm page", "Tên hiển thị", "Tải và cài",
+                      "Kiểm tra bản mới", "Khách hay hỏi gì", "0 giờ", "1.x", 'id="len-2"'):
             self.assertIn(words, HELP_HTML)
+        # "Khách mới" đã bỏ: hướng dẫn không còn mục đó hay quyền read_insights
+        for words in ("khach-moi", "khách mới", "read_insights"):
+            self.assertNotIn(words, HELP_HTML)
 
 
 if __name__ == "__main__":

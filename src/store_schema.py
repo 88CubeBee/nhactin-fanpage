@@ -95,6 +95,10 @@ DELETE FROM settings WHERE key IN ('zalo_token', 'zalo_bot_name');
 ALTER TABLE pages ADD COLUMN carry_over_until TEXT NOT NULL DEFAULT '10:00';
 """
 
+# Tính năng "Khách mới" đã bỏ nhưng CỐ Ý không có bước xoá `seen_conversations`, `daily_new_customers` và cột
+# `seeded_at`/`insights_ok`: bản 2.1 mở CSDL mới hơn thì để nguyên lược đồ rồi vẫn đọc/ghi 2 bảng này mỗi ngày
+# (việc nền chạy "khách mới" trước "khách hay hỏi gì"), thiếu bảng thì "khách hay hỏi gì" của 2.1 không bao giờ chạy
+# xong. Bảng chỉ còn nằm đó, app không đọc/ghi nữa.
 # MIGRATIONS[i]: lược đồ bản i → bản i + 1. Chỉ thêm bước mới ở cuối, không bao giờ sửa bước cũ.
 MIGRATIONS = [SCHEMA_V1, SCHEMA_V2]
 

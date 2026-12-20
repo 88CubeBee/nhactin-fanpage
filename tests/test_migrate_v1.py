@@ -115,7 +115,6 @@ class HappyPathTests(MigrationCase):
         self.assertEqual(rt["streak_count"], 3)
         self.assertEqual(rt["last_msgs"], 2)
         self.assertEqual(datetime.fromisoformat(rt["streak_start"]), STREAK_START)
-        self.assertIsNone(rt["seeded_at"])
 
         for name in ("config.v1-backup.json", "state.v1-backup.json", MARKER):
             self.assertTrue(os.path.exists(self.file(name)), name)

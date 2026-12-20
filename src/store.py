@@ -46,11 +46,12 @@ PAGE_COLS = frozenset({
     "carry_over_until"})
 RUNTIME_COLS = frozenset({
     "day", "streak_count", "streak_start", "last_msgs", "status", "status_text", "khach", "luot", "checked_at",
-    "next_run", "jobs_day", "jobs_retry_at", "seeded_at", "insights_ok", "collect_cursor", "topics_note"})
+    "next_run", "jobs_day", "jobs_retry_at", "collect_cursor", "topics_note"})
 SETTINGS_VERSION = "settings_version"
 # app tự ghi, người dùng không sửa → không cần khoá version
 # last_version: bản chạy lần trước; update_*: kết quả kiểm tra bản mới (update_check), ghi từ luồng nền.
-INTERNAL_SETTINGS = frozenset({"last_version", "update_checked_day", "update_latest", "update_notified"})
+INTERNAL_SETTINGS = frozenset({"last_version", "update_checked_day", "update_latest", "update_notified",
+                               "update_releases"})
 # Khoá cài đặt của bản một-bot: đọc = token/tên của bot đầu tiên; ghi zalo_token = đổi token bot đầu tiên (chưa có bot
 # thì tạo). Bảng settings không còn dòng nào mang các khoá này.
 LEGACY_BOT_TOKEN, LEGACY_BOT_NAME = "zalo_token", "zalo_bot_name"
@@ -435,34 +436,6 @@ class Store:
         with self.transaction():
             self._conn.execute(f"UPDATE page_runtime SET {sets} WHERE page_id=?",
                                [_db_value(v) for v in fields.values()] + [page_id])
-
-    # ------------------------------------------------------------ khách mới
-
-    def mark_seen(self, page_id, conv_ids, day, seeded=False):
-        """Ghi hội thoại lần đầu thấy (trùng thì bỏ qua). Trả về số hội thoại MỚI không phải gieo sẵn."""
-        added = 0
-        with self.transaction():
-            for cid in dict.fromkeys(str(c) for c in conv_ids):
-                cur = self._conn.execute(
-                    "INSERT OR IGNORE INTO seen_conversations(page_id, conv_id, first_day, seeded) VALUES (?, ?, ?, ?)",
-                    (page_id, cid, day, int(bool(seeded))))
-                added += cur.rowcount
-        return 0 if seeded else added
-
-    def upsert_daily_new(self, page_id, day, source, value):
-        with self.transaction():
-            self._conn.execute(
-                "INSERT INTO daily_new_customers(page_id, day, source, value) VALUES (?, ?, ?, ?) "
-                "ON CONFLICT(page_id, day, source) DO UPDATE SET value=excluded.value",
-                (page_id, day, source, int(value)))
-
-    def daily_new(self, page_id, since_day, until_day):
-        """{(day, source): value} cho since_day..until_day (tính cả hai đầu)."""
-        with self._lock:
-            rows = self._conn.execute(
-                "SELECT day, source, value FROM daily_new_customers WHERE page_id=? AND day BETWEEN ? AND ?",
-                (page_id, since_day, until_day)).fetchall()
-        return {(d, s): v for d, s, v in rows}
 
     # ------------------------------------------------------------ chủ đề khách hay hỏi
 

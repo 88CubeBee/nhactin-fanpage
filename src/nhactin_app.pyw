@@ -2,6 +2,8 @@
 
 Chạy: bấm đúp NhacTinFanpage.exe (hoặc file này nếu có Python).
 Cờ: --minimized (tự mở cùng Windows: không mở trình duyệt, tự thay bản cũ không hỏi)
+    --after-update (bản vừa được nút "Tải và cài" mở lên: tự thay bản cũ không hỏi như --minimized, rồi MỞ
+                 giao diện; xoá file bản cũ NhacTinFanpage.old.exe còn sót)
     --smoke     (kiểm tra khởi động: ghi "SMOKE OK port=…" vào nhật ký rồi thoát, mã 0; không hộp thoại.
                  Thiếu NHACTIN_DATA_DIR → từ chối, mã 2. Không chuyển dữ liệu 1.x, không bật page, không gửi tin)
 Test/chạy thử: luôn đặt NHACTIN_DATA_DIR và NHACTIN_LOCK_PORT để không đụng dữ liệu thật và bản đang chạy.
@@ -26,6 +28,7 @@ from tkinter import messagebox, ttk
 
 import app_shell_helpers as shell
 import core
+import self_update
 
 try:  # icon ở khay góc phải (cạnh đồng hồ) – thiếu thư viện thì vẫn chạy, thoát bằng nút Thoát trên giao diện
     import pystray
@@ -229,7 +232,7 @@ def _every(seconds, fn, stop, log, name):
     threading.Thread(target=run, name=name, daemon=True).start()
 
 
-def run_app(lock, minimized, smoke):
+def run_app(lock, minimized, smoke, after_update=False, test_update_api=None):
     me = core.APP_VERSION
     data_dir = core.config_dir()
     events = queue.Queue()
@@ -243,8 +246,15 @@ def run_app(lock, minimized, smoke):
         lock.close()
         _startup_failed(data_dir, "App không khởi động được (không mở được dữ liệu).", e, smoke)
         return 1
-    log(f"Mở app bản {me} ({'tự khởi động cùng Windows' if minimized else 'mở tay'}"
-        f"{', kiểm tra khởi động' if smoke else ''}).", detail=f"thư mục dữ liệu: {data_dir}")
+    how = "sau khi tải và cài bản mới" if after_update else ("tự khởi động cùng Windows" if minimized else "mở tay")
+    log(f"Mở app bản {me} ({how}{', kiểm tra khởi động' if smoke else ''}).", detail=f"thư mục dữ liệu: {data_dir}")
+    if test_update_api:
+        log("Chạy thử: kiểm tra và tải bản mới từ máy chủ thử, không phải GitHub.", detail=test_update_api,
+            level="warn")
+    # Bản exe: xoá NhacTinFanpage.old.exe của lần "Tải và cài" trước (bản cũ có thể còn đang tắt → thử lại vài lần).
+    if getattr(sys, "frozen", False) and not smoke:
+        threading.Thread(target=self_update.cleanup_old_with_retry, args=(sys.executable, log),
+                         name="cleanup-old", daemon=True).start()
 
     try:
         import web_server  # module của giao diện web (chỉ import khi chạy app thật)
@@ -405,19 +415,23 @@ def main():
         except Exception:  # noqa: BLE001
             pass
     minimized = "--minimized" in sys.argv
+    after_update = self_update.AFTER_UPDATE_FLAG in sys.argv
     smoke = "--smoke" in sys.argv
     if smoke and not os.environ.get("NHACTIN_DATA_DIR"):
         # Kiểm tra khởi động không bao giờ được đụng dữ liệu thật.
         print("--smoke cần NHACTIN_DATA_DIR (thư mục tạm) và NHACTIN_LOCK_PORT khác 47811.", file=sys.stderr)
         return 2
+    # Chỉ khi chạy thử (có NHACTIN_DATA_DIR + NHACTIN_UPDATE_API trỏ 127.0.0.1); bản dùng thật luôn hỏi GitHub.
+    test_update_api = self_update.apply_test_override()
     lock = try_lock()
     if lock is None:
         if smoke:  # kiểm tra khởi động không bao giờ hiện hộp thoại
             return 1
-        lock = negotiate(core.APP_VERSION, minimized)
+        # --after-update: người dùng đã bấm "Tải và cài" → thay bản cũ không hỏi (như tự mở cùng Windows)
+        lock = negotiate(core.APP_VERSION, minimized or after_update)
         if lock is None:
             return 0
-    return run_app(lock, minimized, smoke)
+    return run_app(lock, minimized and not after_update, smoke, after_update, test_update_api)
 
 
 if __name__ == "__main__":

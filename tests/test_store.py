@@ -20,9 +20,10 @@ import store as store_mod  # noqa: E402
 import store_schema  # noqa: E402
 from store import BotInUseError, ExistsError, StaleError, Store  # noqa: E402
 
-TABLES = {"settings", "pages", "recipients", "page_recipients", "page_runtime", "seen_conversations",
-          "daily_new_customers", "topic_keywords", "topic_ignore", "topic_daily", "unclassified_terms",
-          "topic_reports_sent", "log", "bots"}
+TABLES = {"settings", "pages", "recipients", "page_recipients", "page_runtime", "topic_keywords", "topic_ignore",
+          "topic_daily", "unclassified_terms", "topic_reports_sent", "log", "bots"}
+# Bảng của tính năng "Khách mới" đã bỏ: vẫn có trong CSDL (không xoá) để bản 2.1 mở lại CSDL này vẫn chạy được.
+OLD_NEW_CUSTOMER_TABLES = {"seen_conversations", "daily_new_customers"}
 LATEST = len(store_schema.MIGRATIONS)
 TOKEN_A, TOKEN_B, ZALO = "x" * 30, "y" * 30, "z" * 25
 
@@ -49,8 +50,7 @@ class SchemaTests(TempDirCase):
         self.assertTrue(TABLES <= names, TABLES - names)
         self.assertNotIn("topic_examples", names)
         cols = {r[1] for r in conn.execute("PRAGMA table_info(page_runtime)")}
-        self.assertTrue({"jobs_day", "jobs_retry_at", "seeded_at", "insights_ok", "collect_cursor",
-                         "topics_note"} <= cols)
+        self.assertTrue({"jobs_day", "jobs_retry_at", "collect_cursor", "topics_note"} <= cols)
         self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], LATEST)
         self.assertEqual(conn.execute("PRAGMA journal_mode").fetchone()[0], "wal")
         self.assertEqual(conn.execute("PRAGMA foreign_keys").fetchone()[0], 1)
@@ -284,15 +284,12 @@ class PageTests(StoreCase):
         rid = self.s.add_recipient("c1", "Một")
         pid = self.page(recipients=[rid])
         self.s.save_runtime(pid, status="ok")
-        self.s.mark_seen(pid, ["t_1"], "2026-12-18")
-        self.s.upsert_daily_new(pid, "2026-12-18", "api", 3)
         self.s.add_topic_counts(pid, "2026-12-18", {"Giá": 1})
         self.s.bump_unclassified(pid, ["món lạ"], "2026-12-18")
         self.s.mark_report_sent(pid, "2026-12-14")
         self.s.delete_page(pid)
         self.assertIsNone(self.s.get_page(pid))
         self.assertEqual(self.s.get_runtime(pid), {})
-        self.assertEqual(self.s.daily_new(pid, "2026-01-01", "2027-01-01"), {})
         self.assertEqual(self.s.topic_counts(pid, "2026-01-01", "2027-01-01"), {})
         self.assertEqual(self.s.unclassified(pid), [])
         self.assertFalse(self.s.report_sent(pid, "2026-12-14"))
@@ -357,11 +354,11 @@ class RuntimeTests(StoreCase):
         pid = self.page()
         self.s.save_runtime(pid, day="2026-12-18", streak_count=3, streak_start="2026-12-18T09:00:00+07:00",
                             last_msgs=2, status="unread", status_text="2 khách", khach=2, luot=3,
-                            jobs_day="2026-12-17", jobs_retry_at=None, seeded_at="2026-12-18T00:01:00+07:00",
-                            insights_ok=1, collect_cursor="2026-12-18T00:00:00+07:00", topics_note="Chưa đủ quyền")
+                            jobs_day="2026-12-17", jobs_retry_at=None,
+                            collect_cursor="2026-12-18T00:00:00+07:00", topics_note="Chưa đủ quyền")
         r = self.s.get_runtime(pid)
         self.assertEqual((r["day"], r["streak_count"], r["last_msgs"], r["status"]), ("2026-12-18", 3, 2, "unread"))
-        self.assertEqual((r["jobs_day"], r["seeded_at"]), ("2026-12-17", "2026-12-18T00:01:00+07:00"))
+        self.assertEqual(r["jobs_day"], "2026-12-17")
         self.assertEqual((r["collect_cursor"], r["topics_note"]), ("2026-12-18T00:00:00+07:00", "Chưa đủ quyền"))
         self.assertIsNone(r["jobs_retry_at"])
 
@@ -375,24 +372,18 @@ class RuntimeTests(StoreCase):
         self.assertIsNotNone(self.s.get_page(pid))
 
 
-class StatsTests(StoreCase):
-    def test_mark_seen_counts_new_non_seeded(self):   # S-54
+class RemovedNewCustomerStatsTests(StoreCase):
+    def test_old_tables_kept_but_app_no_longer_writes_them(self):
+        # Bản 2.1 vẫn đọc/ghi 2 bảng này mỗi ngày → giữ bảng để người dùng quay lại 2.1 không bị hỏng
+        # "Khách hay hỏi gì"; bản này không còn hàm hay cột nào ghi vào đó.
+        names = {r["name"] for r in self.s._rows("SELECT name FROM sqlite_master WHERE type='table'")}
+        self.assertTrue(OLD_NEW_CUSTOMER_TABLES <= names)
+        for name in ("mark_seen", "upsert_daily_new", "daily_new"):
+            self.assertFalse(hasattr(self.s, name), name)
         pid = self.page()
-        self.assertEqual(self.s.mark_seen(pid, ["a", "b"], "2026-12-17", seeded=True), 0)
-        self.assertEqual(self.s.mark_seen(pid, ["a", "c", "c", "d"], "2026-12-18"), 2)
-        self.assertEqual(self.s.mark_seen(pid, ["c", "d"], "2026-12-18"), 0)
-
-    def test_daily_new_keyed_by_day_and_source(self):
-        pid = self.page()
-        self.s.upsert_daily_new(pid, "2026-12-17", "api", 3)
-        self.s.upsert_daily_new(pid, "2026-12-17", "self", 2)
-        self.s.upsert_daily_new(pid, "2026-12-18", "self", 1)
-        self.s.upsert_daily_new(pid, "2026-12-18", "self", 4)                 # ghi đè
-        self.s.upsert_daily_new(pid, "2026-12-10", "api", 9)                  # ngoài khoảng
-        self.assertEqual(self.s.daily_new(pid, "2026-12-17", "2026-12-18"),
-                         {("2026-12-17", "api"): 3, ("2026-12-17", "self"): 2, ("2026-12-18", "self"): 4})
-        with self.assertRaises(sqlite3.IntegrityError):
-            self.s.upsert_daily_new(pid, "2026-12-18", "khac", 1)
+        for col in ("seeded_at", "insights_ok"):
+            with self.assertRaises(ValueError):
+                self.s.save_runtime(pid, **{col: "1"})
 
 
 class TopicTests(StoreCase):

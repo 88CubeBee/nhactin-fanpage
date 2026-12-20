@@ -45,7 +45,6 @@ def _content_conversation(conv_id):
 
 class Handler(BaseHTTPRequestHandler):
     posts = []
-    last_insights_query = None
 
     def log_message(self, *a):
         pass
@@ -125,14 +124,6 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {"name": "Shop Mẫu", "id": "1566"})
         if p.startswith("/1566?"):
             return self.reply(200, {"name": "Shop Mẫu", "id": "1566"})
-        if p.startswith("/1566/insights") and "metric=page_messages_new_conversations_unique" in p:
-            Handler.last_insights_query = urllib.parse.parse_qs(urllib.parse.urlsplit(p).query)
-            if "NOINSIGHTS" in p:
-                return self.reply(400, {"error": {"code": 10, "message": "(#10) Requires read_insights"}})
-            return self.reply(200, {"data": [{
-                "name": "page_messages_new_conversations_unique", "period": "day",
-                "values": [{"value": 3, "end_time": "2026-12-05T08:00:00+0000"},
-                           {"value": 5, "end_time": "2026-12-06T08:00:00+0000"}]}]})
         self.reply(404, {})
 
     def do_POST(self):
@@ -172,6 +163,5 @@ def start_fake_server():
     """Bật máy chủ giả trong luồng nền. Trả về (server, "http://127.0.0.1:<cổng>"); nhớ gọi server.shutdown()."""
     srv = HTTPServer(("127.0.0.1", 0), Handler)
     Handler.posts = []
-    Handler.last_insights_query = None
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv, f"http://127.0.0.1:{srv.server_port}"

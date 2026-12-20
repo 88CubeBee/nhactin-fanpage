@@ -50,9 +50,8 @@ class SinceTests(unittest.TestCase):
         with mock.patch.object(core, "_iter_conversation_pages", lambda *a, **k: iter([convs])):
             r = core.fetch_summary("1566", "tok", now=now, carry_over_until="10:00")
             self.assertEqual((r["khach"], r["tin"], r["tu_hom_qua"]), (2, 3, 1))
-            self.assertEqual(r["conv_ids"], ["t_new"])  # khách mới chỉ đếm hội thoại của hôm nay
             off = core.fetch_summary("1566", "tok", now=now)
-            self.assertEqual((off["khach"], off["tu_hom_qua"], off["conv_ids"]), (1, 0, ["t_new"]))
+            self.assertEqual((off["khach"], off["tu_hom_qua"]), (1, 0))
 
     def test_default_reminder_mentions_last_night_only_when_needed(self):
         cfg = dict(core.DEFAULT_CONFIG)
@@ -170,7 +169,7 @@ class CarryOverRunnerTests(RunnerCase):
 
         def fetch(page_id, token, now=None, carry_over_until=""):
             calls.append(carry_over_until)
-            return {"khach": 0, "tin": 0, "times": None, "conv_ids": []}
+            return {"khach": 0, "tin": 0, "times": None}
         self.fetch = fetch
         self.add_page("1566", carry_over_until="09:30")
         r = self.runner()

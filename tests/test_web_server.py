@@ -87,9 +87,6 @@ class FakeJobs:
     def __init__(self):
         self.calls = []
 
-    def seed_page(self, page_id):
-        self.calls.append(("seed_page", page_id))
-
     def run_topics_now(self, page_id):
         self.calls.append(("run_topics_now", page_id))
 

@@ -28,13 +28,24 @@ trong `%APPDATA%\NhacTinFanpage\nhactin.db` (bản 1.x: `config.json` cùng thư
 
 - `nhactin.db` bật `secure_delete`: dữ liệu xoá được ghi đè, không còn đọc lại được từ file.
 - **Không lưu nội dung tin nhắn của khách.** "Khách hay hỏi gì" đọc tin trong bộ nhớ, chỉ lưu số đếm theo nhóm và các từ 1–2 chữ chưa phân loại (bỏ số, email; tự xoá sau 13 tuần). Không lưu tên hay số điện thoại khách. Tên được bỏ bằng quy tắc đoán (1–2 chữ sau "tên/là/anh/chị/em/mình/tôi/e/a/c", hoa hay thường), không chắc bắt hết mọi cách viết.
-- Để đếm khách mới, app lưu **mã hội thoại Facebook** của page (`seen_conversations`, chuỗi số, không kèm tên hay nội dung tin).
-- **Không dùng AI / dịch vụ ngoài.** App chỉ gọi `graph.facebook.com`, `bot-api.zaloplatforms.com` và `api.github.com` (mỗi ngày 1 lần, chỉ hỏi số phiên bản mới nhất, không gửi dữ liệu gì của bạn; tắt được ở *Cài đặt → Bản mới*).
+- Bảng `seen_conversations` (mã hội thoại Facebook) của tính năng "Khách mới" cũ vẫn còn trong CSDL để quay lại bản 2.1 được, nhưng app không còn ghi hay đọc nó.
+- **Không dùng AI / dịch vụ ngoài.** App chỉ gọi `graph.facebook.com`, `bot-api.zaloplatforms.com`, `api.github.com` (mỗi ngày 1 lần hoặc khi bấm *Kiểm tra bản mới*; chỉ đọc danh sách bản phát hành, không gửi dữ liệu gì của bạn; tắt kiểm tra hằng ngày ở *Cài đặt → Bản mới*), và chỉ khi người dùng bấm *Tải và cài*: `github.com`, `release-assets.githubusercontent.com`, `objects.githubusercontent.com`.
 
 ## Bản phát hành
 
 - Build exe trên GitHub Actions; action ghim theo commit SHA, thư viện build ghim phiên bản + hash (`requirements-build.txt`).
 - Trang Release ghi mã SHA-256 của exe và zip để kiểm tra file tải về.
+
+## Tải và cài bản mới
+
+App **không bao giờ** tự tải hay cài. Chỉ khi người dùng bấm *Tải và cài bản X* và xác nhận (chỉ có ở bản exe), app mới ([`src/self_update.py`](src/self_update.py)):
+
+- tải file zip của Release qua **https**, chỉ từ `github.com` và CDN của GitHub ở trên, kiểm cả từng lần chuyển hướng; nơi khác thì dừng;
+- so **kích thước rồi SHA-256** của file với số GitHub công bố cho file đó (`digest` trong API releases); sai thì xoá file tạm, không đụng exe đang chạy;
+- chỉ lấy `NhacTinFanpage.exe` (và `HUONG_DAN.html`) trong zip; zip có đường dẫn lạ (`..`, ổ đĩa, đường dẫn tuyệt đối) thì bỏ cả zip;
+- thay exe tại chỗ, lỗi giữa chừng thì đổi lại bản cũ. Thư mục không ghi được (ví dụ `Program Files`) thì không cài, chỉ hướng dẫn tải tay.
+
+**Giới hạn:** exe **không có chữ ký số**. SHA-256 lấy từ chính GitHub, nên nó chỉ chống file hỏng hoặc bị tráo trên đường tải. Nếu **tài khoản GitHub của tác giả bị chiếm**, kẻ gian có thể đăng Release giả kèm SHA-256 khớp; rủi ro này chỉ được **giảm nhẹ** (người dùng phải tự bấm và xác nhận, có thể đọc thay đổi trước khi cài), không bị loại bỏ.
 
 ## Báo lỗ hổng bảo mật
 

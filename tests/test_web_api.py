@@ -1,6 +1,6 @@
 """API JSON /api/*: phiên, khoá lạc quan (409), không bao giờ trả token, gọi Facebook/Zalo giả.
 
-Module của lane khác (topic_jobs, new_customer_stats, topic_classifier) được thay bằng module giả trong
+Module của lane khác (topic_jobs, topic_classifier) được thay bằng module giả trong
 sys.modules cho từng test (mock.patch.dict) – web_api chỉ import chúng bên trong handler.
 """
 import json
@@ -18,25 +18,24 @@ fake_servers.isolate_env()
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 
 import core  # noqa: E402
+import self_update  # noqa: E402
+import update_check  # noqa: E402
 import test_web_server as tws  # noqa: E402
 import web_api  # noqa: E402
 
 TOK_GOOD = "GOOD" + "a" * 30
 TOK_GOOD2 = "GOOD" + "c" * 30
-TOK_NOINS = "GOODNOINSIGHTS" + "b" * 20
 TOK_OTHER = "x" * 30
 ZALO_TOK = "z" * 25
 BOT_SECRET = "s" * 30
 BOT_TOK = "123456789:" + BOT_SECRET                 # fake getMe answers account_name only
 BOT_DISPLAY_SECRET = "DISPLAY" + "d" * 20
 BOT_DISPLAY_TOK = "987654321:" + BOT_DISPLAY_SECRET  # fake getMe also answers display_name
-SECRETS = (TOK_GOOD, TOK_GOOD2, TOK_NOINS, TOK_OTHER, ZALO_TOK, BOT_SECRET, BOT_DISPLAY_SECRET)
+SECRETS = (TOK_GOOD, TOK_GOOD2, TOK_OTHER, ZALO_TOK, BOT_SECRET, BOT_DISPLAY_SECRET)
 NO_BOT = {"set": False, "id_hint": "", "name": ""}
 
 TOPICS_SUMMARY = {"periods": [{"start": "2026-12-14", "total": 5, "topics": [{"topic": "Giá", "count": 3}],
                                "khac": 1}], "note": "Facebook không cho đọc nội dung tin của page này"}
-STATS_SUMMARY = {"this_week": 2, "this_month": 9, "avg_4w": 3.5, "avg_3m": 12.0, "source": "self",
-                 "weeks": [{"start": "2026-12-14", "value": 2}], "months": [{"start": "2026-12-01", "value": 9}]}
 CSV_BYTES = "\ufefftopic,phrase\r\nGiá,bao nhiêu tiền\r\n".encode("utf-8")
 
 
@@ -52,11 +51,9 @@ class ApiCase(unittest.TestCase):
         self.topic_jobs = tws.make_fake_module(
             "topic_jobs", topics_summary=TOPICS_SUMMARY, export_csv=CSV_BYTES,
             import_csv={"added": 1, "skipped": 2, "errors": [3]})
-        self.stats = tws.make_fake_module("new_customer_stats", summary=STATS_SUMMARY)
         self.classifier = tws.make_fake_module(
             "topic_classifier", normalize_words=lambda text: text.lower().replace("hoà", "hòa").split())
-        p = mock.patch.dict(sys.modules, {"topic_jobs": self.topic_jobs, "new_customer_stats": self.stats,
-                                          "topic_classifier": self.classifier})
+        p = mock.patch.dict(sys.modules, {"topic_jobs": self.topic_jobs, "topic_classifier": self.classifier})
         p.start()
         self.addCleanup(p.stop)
         self.h = tws.WebHarness(banners=["Không chuyển được cài đặt cũ"])
@@ -104,12 +101,150 @@ class StateAndAuthTests(ApiCase):
         self.store.set_internal_setting("update_latest", "2.0.0")  # bằng bản đang chạy → không báo
         self.assertIsNone(self.call("GET", "/api/state")[1]["app"]["update"])
         self.store.set_internal_setting("update_latest", "2.1.0")
+        rel = {"version": "2.1.0", "url": "https://github.com/88CubeBee/nhactin-fanpage/releases/tag/v2.1.0",
+               "notes": {"summary": "Tóm tắt", "items": ["Nhiều bot Zalo"]}, "asset": None}
+        old = dict(rel, version="2.0.0")   # bản đã lưu từ trước nhưng không còn mới hơn bản đang chạy
+        self.store.set_internal_setting("update_releases", json.dumps([rel, old]))
         self.assertEqual(self.call("GET", "/api/state")[1]["app"]["update"],
-                         {"version": "2.1.0", "url": "https://github.com/88CubeBee/nhactin-fanpage/releases/latest"})
+                         {"version": "2.1.0", "url": "https://github.com/88CubeBee/nhactin-fanpage/releases/latest",
+                          "releases": [rel]})
         self.assertTrue(self.call("GET", "/api/settings")[1]["check_updates"])
         status, body = self.call("PUT", "/api/settings", {"version": self.settings_version(), "check_updates": False})
         self.assertEqual((status, body["check_updates"]), (200, False))
         self.assertIsNone(self.call("GET", "/api/state")[1]["app"]["update"])
+
+    def _checker(self, replies):
+        """UpdateChecker thật, GitHub thay bằng hàm trả lần lượt `replies` (lỗi thì ném)."""
+        def fetch():
+            reply = replies.pop(0)
+            if isinstance(reply, Exception):
+                raise reply
+            return [{"version": v, "url": f"https://github.com/{update_check.REPO}/releases/tag/v{v}",
+                     "notes": {"summary": f"Bản {v}", "items": []}, "asset": None} for v in reply]
+        checker = update_check.UpdateChecker(self.store, self.h.log, "2.0.0", self.h.services.notify, fetch=fetch)
+        self.h.jobs.updates = checker
+        return checker
+
+    def test_update_check_now_lists_newer_releases_and_shows_indicator(self):
+        self._checker([["2.2.0", "2.1.0", "2.0.0"]])
+        status, body = self.call("POST", "/api/update/check")
+        self.assertEqual(status, 200)
+        self.assertEqual((body["ok"], body["current"], body["latest"]), (True, "2.0.0", "2.2.0"))
+        self.assertEqual([r["version"] for r in body["releases"]], ["2.2.0", "2.1.0"])
+        self.assertEqual(body["update"]["version"], "2.2.0")
+        self.assertEqual(self.call("GET", "/api/state")[1]["app"]["update"]["releases"], body["releases"])
+        self.assertEqual(self.h.notified, [("newver", [])])  # bản mới chưa báo → một tin Zalo
+
+    def test_update_check_now_up_to_date_throttled_and_errors(self):
+        checker = self._checker([["2.0.0"], core.NetError("Lỗi mạng: offline"), ValueError("lạ")])
+        status, body = self.call("POST", "/api/update/check")
+        self.assertEqual((status, body["latest"], body["releases"], body["update"]), (200, "2.0.0", [], None))
+        status, body = self.call("POST", "/api/update/check")         # bấm lại ngay
+        self.assertEqual((status, body["code"]), (429, "busy"))
+        checker._manual_at = None
+        status, body = self.call("POST", "/api/update/check")
+        self.assertEqual((status, body["code"], body["error"]), (502, "net", update_check.NET_TEXT))
+        checker._manual_at = None
+        status, body = self.call("POST", "/api/update/check")
+        self.assertEqual((status, body["code"]), (502, "bad"))
+        self.assertEqual(self.call("GET", "/api/update/check")[0], 405)
+
+    def test_update_check_now_when_switched_off_hides_indicator_but_answers(self):
+        self._checker([["2.1.0", "2.0.0"]])
+        self.call("PUT", "/api/settings", {"version": self.settings_version(), "check_updates": False})
+        status, body = self.call("POST", "/api/update/check")
+        self.assertEqual(status, 200)
+        self.assertEqual([r["version"] for r in body["releases"]], ["2.1.0"])
+        self.assertIsNone(body["update"])
+        self.assertEqual(self.h.notified, [])
+
+    def test_update_check_without_checker_is_clear_error(self):
+        status, body = self.call("POST", "/api/update/check")   # FakeJobs không có updates (như bản --smoke)
+        self.assertEqual((status, body["code"]), (503, "no_update_check"))
+
+    # ---- Tải và cài (chỉ khi người dùng bấm, chỉ bản exe)
+    def _store_releases(self, *versions, asset=True):
+        rels = [{"version": v, "url": f"https://github.com/{update_check.REPO}/releases/tag/v{v}",
+                 "notes": {"summary": "", "items": []},
+                 "asset": {"name": f"NhacTinFanpage-v{v}-windows.zip", "url": "https://github.com/x.zip",
+                           "size": 10, "sha256": "a" * 64} if asset else None} for v in versions]
+        self.store.set_internal_setting("update_latest", versions[0])
+        self.store.set_internal_setting("update_releases", json.dumps(rels))
+        return rels
+
+    def _installer(self, frozen=True, **steps):
+        exe_dir = self.h.dir
+        calls = []
+        defaults = {"download": lambda asset, d, v, progress=None: calls.append(("download", v)) or "x.part",
+                    "install": lambda z, e: calls.append(("install", z)),
+                    "launch": lambda e: calls.append(("launch", e)),
+                    "rollback": lambda e: calls.append(("rollback", e)) or "restored"}
+        defaults.update(steps)
+        inst = self_update.Installer(self.h.log, frozen=frozen, exe_path=os.path.join(exe_dir, "NhacTinFanpage.exe"),
+                                     spawn=lambda fn: fn(), launch_timeout=0, sleep=lambda s: None, **defaults)
+        self.h.services.installer = inst
+        return inst, calls
+
+    def test_state_says_whether_install_is_supported(self):
+        app = self.call("GET", "/api/state")[1]["app"]
+        self.assertEqual((app["can_install"], app["install"]), (False, None))   # chạy từ mã nguồn
+        self._installer()
+        self.assertTrue(self.call("GET", "/api/state")[1]["app"]["can_install"])
+
+    def test_install_failure_banner_shows_on_overview(self):
+        # lỗi nặng sau khi đã thay file (không còn exe chạy được…) phải hiện mãi ở Tổng quan, không chỉ ở khối cài
+        self.assertIs(self.h.services.installer.banners, self.h.services.banners)
+        self.h.services.installer.banners.append(self_update.TEXTS["swap_broken"])
+        self.assertIn(self_update.TEXTS["swap_broken"], self.call("GET", "/api/state")[1]["app"]["banners"])
+
+    def test_install_refused_when_running_from_source(self):
+        self._store_releases("2.1.0")
+        status, body = self.call("POST", "/api/update/install", {"version": "2.1.0"})
+        self.assertEqual((status, body["code"], body["error"]), (409, "not_frozen", self_update.TEXTS["not_frozen"]))
+
+    def test_install_refused_without_asset_or_for_other_version_or_bad_body(self):
+        _, calls = self._installer()
+        status, body = self.call("POST", "/api/update/install", {"version": "2.1.0"})
+        self.assertEqual((status, body["code"]), (409, "no_asset"))             # chưa có bản mới nào
+        self._store_releases("2.1.0", asset=False)
+        self.assertEqual(self.call("POST", "/api/update/install", {"version": "2.1.0"})[1]["code"], "no_asset")
+        self._store_releases("2.2.0", "2.1.0")
+        status, body = self.call("POST", "/api/update/install", {"version": "2.1.0"})
+        self.assertEqual((status, body["code"]), (409, "release_changed"))
+        for bad in ({}, {"version": 5}, {"version": "abc"}):
+            self.assertEqual(self.call("POST", "/api/update/install", bad)[0], 400, bad)
+        self.assertEqual(self.call("GET", "/api/update/install")[0], 405)
+        self.assertEqual(calls, [])
+
+    def test_install_refused_while_already_running(self):
+        self._store_releases("2.1.0")
+        gate = threading.Event()
+        inst, _ = self._installer(download=lambda *a, **k: gate.wait(5) or "x.part")
+        inst.spawn = lambda fn: threading.Thread(target=fn, daemon=True).start()
+        self.addCleanup(gate.set)
+        status, body = self.call("POST", "/api/update/install", {"version": "2.1.0"})
+        self.assertEqual((status, body["install"]["state"]), (202, "downloading"))
+        status, body = self.call("POST", "/api/update/install", {"version": "2.1.0"})
+        self.assertEqual((status, body["code"]), (409, "busy"))
+        self.assertEqual(self.call("GET", "/api/state")[1]["app"]["install"]["state"], "downloading")
+
+    def test_install_runs_and_reports_progress_in_state(self):
+        self._store_releases("2.1.0")
+        _, calls = self._installer()
+        status, body = self.call("POST", "/api/update/install", {"version": "2.1.0"})
+        self.assertEqual(status, 202)
+        self.assertEqual([c[0] for c in calls], ["download", "install", "launch", "rollback"])
+        st = self.call("GET", "/api/state")[1]["app"]["install"]
+        # launch_timeout=0 trong test: bản mới "không mở lên" → lỗi dễ hiểu, bản đang chạy vẫn chạy
+        self.assertEqual((st["state"], st["version"], st["code"]), ("error", "2.1.0", "no_restart"))
+        self.assertTrue(st["manual_url"].startswith("https://github.com/"))
+
+    def test_install_works_even_when_daily_check_is_off(self):
+        self._store_releases("2.1.0")
+        self.call("PUT", "/api/settings", {"version": self.settings_version(), "check_updates": False})
+        _, calls = self._installer()
+        self.assertEqual(self.call("POST", "/api/update/install", {"version": "2.1.0"})[0], 202)
+        self.assertEqual(calls[0], ("download", "2.1.0"))
 
     def test_cross_site_post_is_blocked(self):
         """S-40: trang lạ không gửi được X-Requested-With / Origin đúng."""
@@ -222,15 +357,12 @@ class PageTests(ApiCase):
             status, body = self.call("POST", "/api/pages/check-token", {"token": token})
             self.assertEqual(status, 200)
             self.assertEqual((body["name"], body["fb_page_id"]), ("Shop Mẫu", "1566"))
+            self.assertEqual(set(body), {"fb_page_id", "name", "can_read_inbox", "problems"})
             self.assertIs(body["can_read_inbox"], True)
-            self.assertIs(body["can_read_insights"], True)
             self.assertEqual(body["problems"], [])
         self.assertEqual(self.store.list_pages(), [])
 
-    def test_check_token_no_insights_and_bad(self):
-        status, body = self.call("POST", "/api/pages/check-token", {"token": TOK_NOINS})
-        self.assertIs(body["can_read_insights"], False)
-        self.assertIs(body["can_read_inbox"], True)
+    def test_check_token_bad(self):
         status, body = self.call("POST", "/api/pages/check-token", {"token": "BADTOKEN" + "q" * 20})
         self.assertEqual(status, 200)
         self.assertEqual(body["fb_page_id"], "")
@@ -273,8 +405,8 @@ class PageTests(ApiCase):
         self.assertEqual(body["name"], "Shop Mẫu")
         self.assertEqual(body["token"], {"set": True, "hint": "…" + TOK_GOOD[-4:]})
         self.assertEqual(body["recipient_ids"], [rid])
+        self.assertIs(body["topics_enabled"], True)   # page mới thêm: "Khách hay hỏi gì" bật sẵn
         self.assertIn(("reload_page", pid), self.h.runner.calls)
-        self.assertIn(("seed_page", pid), self.h.jobs.calls)
         self.assertEqual(self.store.get_page(pid)["token"], TOK_GOOD)
         status, body = self.call("POST", "/api/pages", {"token": TOK_GOOD2})
         self.assertEqual((status, body["code"]), (409, "exists"))
@@ -403,16 +535,13 @@ class PageTests(ApiCase):
         self.assertIn(("reload_page", pid), self.h.runner.calls)
         self.assertEqual(self.call("DELETE", f"/api/pages/{pid}")[0], 404)
 
-    def test_check_now_stats_topics_run(self):
+    def test_check_now_and_topics_run(self):
         pid = self.add_page()
         self.assertEqual(self.call("POST", f"/api/pages/{pid}/check-now"), (200, {"queued": True}))
         self.assertIn(("check_now", pid), self.h.runner.calls)
         self.assertEqual(self.call("POST", f"/api/pages/{pid}/topics/run"), (200, {"queued": True}))
         self.assertIn(("run_topics_now", pid), self.h.jobs.calls)
-        self.assertEqual(self.call("GET", f"/api/pages/{pid}/stats"), (200, STATS_SUMMARY))
-        fname, args, _ = self.stats.calls[0]
-        self.assertEqual((fname, args[0], args[1]), ("summary", self.store, pid))
-        self.assertEqual(self.call("GET", "/api/pages/999/stats")[0], 404)
+        self.assertEqual(self.call("GET", f"/api/pages/{pid}/stats")[0], 404)  # "Khách mới" đã bỏ
 
 
 class RecipientTests(ApiCase):

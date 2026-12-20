@@ -174,18 +174,10 @@ a{color:#c2410c}
     <p class="tip">💡 Giờ làm bắt đầu muộn hơn giờ này thì tin tối qua sẽ không kịp nhắc – app báo đỏ khi lưu.</p>
   </div></details>
 
-  <details id="khach-moi"><summary>📈 Thống kê khách mới</summary><div>
-    <p class="why">Bấm tên page → <b>Khách mới</b>: tuần này, tháng này, trung bình, biểu đồ 12 tuần / 6 tháng (tuần tính từ thứ Hai).</p>
-    <table>
-      <tr><td>Nguồn Facebook</td><td>Số Facebook thống kê, chia ngày theo giờ Mỹ (có thể lệch vài tiếng).</td></tr>
-      <tr><td>Nguồn Tự đếm</td><td>Khi Facebook không có số: khách mới = hội thoại app thấy lần đầu, tính từ ngày thêm page. Số gần đúng.</td></tr>
-    </table>
-  </div></details>
-
   <details id="hay-hoi"><summary>💬 Khách hay hỏi gì</summary><div>
     <p class="why">Đếm khách hỏi chuyện gì (đặt bàn, giá, giao hàng…) bằng bộ từ khoá ngay trên máy. Miễn phí.</p>
     <ul>
-      <li><b>Bật riêng từng page</b> (mặc định tắt): page → <b>Khách hay hỏi gì</b> → bật công tắc.</li>
+      <li><b>Page mới thêm tự bật.</b> Tắt/bật riêng từng page: page → <b>Khách hay hỏi gì</b> → công tắc. <span class="d">App chỉ đọc để đếm, không làm tin thành “đã xem” với khách.</span></li>
       <li>Mỗi đêm app đếm tin của <b>hôm trước</b>. Tin hôm nay có số sau 0 giờ đêm nay.</li>
       <li>Một khách hỏi giá 3 lần trong ngày vẫn tính <b>1 khách</b>.</li>
       <li>Sáng thứ Hai: Zalo nhận báo cáo 5 nhóm hỏi nhiều nhất tuần.</li>
@@ -195,12 +187,20 @@ a{color:#c2410c}
       Ô tìm không phân biệt có dấu hay không. Có mục <b>Sửa hàng loạt bằng Excel</b>. Từ khoá mới áp dụng cho tin về sau.</p>
   </div></details>
 
-  <details id="len-2"><summary>🔄 Lên bản mới (từ 1.x hoặc 2.0)</summary><div>
+  <details id="len-2"><summary>🔄 Lên bản mới</summary><div>
+    <p class="why">Có bản mới: <b>chấm nhỏ</b> cạnh mục <b>Cài đặt</b>, dòng phiên bản ghi “v… · có bản …”, Tổng quan có dòng “🆕 Có bản mới”. Zalo nhận 1 tin “🆕 CÓ BẢN MỚI”.</p>
     <ol class="st">
-      <li><b>Biết có bản mới:</b> app tự báo – dải “🆕 Có bản mới” ở <b>Tổng quan</b>, và Zalo nhận tin “🆕 CÓ BẢN MỚI”.</li>
+      <li><b>Cài đặt → Bản mới:</b> xem thay đổi của mọi bản mới hơn (mới nhất trên cùng).
+          <span class="d">Muốn hỏi ngay: bấm <b class="btn">Kiểm tra bản mới</b>.</span></li>
+      <li><b>Bấm <b class="btn">Tải và cài bản …</b></b> → <b class="btn">Tải và cài</b>.
+          <span class="d">App tải từ GitHub, kiểm tra file, rồi tự tắt và mở lại bằng bản mới trong tab mới. Đóng tab cũ được.</span></li>
+      <li><b>Xong.</b> <span class="d">Page, token, nơi nhận, cài đặt giữ nguyên. Zalo nhận 1 tin “🔄 CẬP NHẬT”.</span></li>
+    </ol>
+    <p class="tip">💡 App <b>không bao giờ</b> tự tải hay cài: chỉ khi bạn bấm nút.</p>
+    <p><b>Tải tay</b> (app báo lỗi, app nằm trong <code>Program Files</code>, hoặc đang dùng bản 1.x / 2.0):</p>
+    <ol class="st">
       <li><b>Tải bản mới</b> ở <a href="https://github.com/88CubeBee/nhactin-fanpage/releases/latest" target="_blank" rel="noopener">trang tải bản mới nhất ↗</a>. <span class="d">Tải file <code>…-windows.zip</code>, giải nén như lần cài đầu. Không cần tắt bản cũ trước.</span></li>
-      <li><b>Mở exe bản mới.</b> <span class="d">Bản cũ đang chạy → app hỏi “Thay bằng bản mới” → bấm đồng ý.</span></li>
-      <li><b>Xong.</b> <span class="d">Page, token, nơi nhận, mẫu tin, giờ làm… tự chuyển. Zalo nhận 1 tin “🔄 CẬP NHẬT”. Thư mục bản cũ xoá được.</span></li>
+      <li><b>Mở exe bản mới.</b> <span class="d">Bản cũ đang chạy → app hỏi “Thay bằng bản mới” → bấm đồng ý. Thư mục bản cũ xoá được.</span></li>
     </ol>
     <p class="tip">💡 Dữ liệu cũ được sao lưu trước khi chuyển (bản 1.x: <code>config.v1-backup.json</code>; bản 2.0: <code>nhactin.db.bak-…</code>), quay lại bản cũ được.</p>
     <p class="tip">💡 Báo “Không chuyển được cài đặt cũ”: tắt app, mở lại; vẫn lỗi → gửi quản lý file nhật ký.</p>
@@ -218,7 +218,8 @@ a{color:#c2410c}
       <li><b>Quản lý</b> bật quyền ở <a href="#b3" data-go="b3">Bước 3</a>, tạo token mới ở Bước 4 (khi <b>Kết nối</b> để tick <b>mọi</b> quyền).</li>
       <li><b>Nhận token mới</b> → page → <b>Cài đặt page</b> → <b class="btn">Đổi token</b>.</li>
     </ol>
-    <p class="tip">💡 Báo “token cá nhân” = dán nhầm token tài khoản; cần Page Token (nút <b>Tạo</b> cạnh tên page ở Bước 4).</p></div></details>
+    <p class="tip">💡 Báo “token cá nhân” = dán nhầm token tài khoản; cần Page Token (nút <b>Tạo</b> cạnh tên page ở Bước 4).</p>
+    <p class="tip">💡 Báo “chưa được cấp quyền với page này” (hay gặp khi thêm page thứ 2): bấm <b>Kết nối</b> lại ở <a href="#b4" data-go="b4">Bước 4</a>, tick <b>cả page mới</b> (giữ tick page cũ), bấm tới hết rồi bấm <b>Tạo</b> token lại.</p></div></details>
   <details id="muc-3"><summary><span class="tag">Mục 3</span>Token không thuộc page này</summary><div>
     <ul><li>Xin quản lý <b>đúng token của page đó</b> → <b class="btn">Đổi token</b>.</li>
         <li>Muốn theo dõi page khác → dùng <b class="btn">+ Thêm page</b>.</li></ul></div></details>
@@ -285,8 +286,7 @@ a{color:#c2410c}
     <li><b>Menu trái → Trường hợp sử dụng</b> <span class="en">(Use cases)</span> → <b>Tùy chỉnh</b> <span class="en">(Customize)</span> ở dòng Messenger.</li>
     <li><b>Quyền và tính năng</b> <span class="en">(Permissions and features)</span>: mỗi quyền dưới đây phải ghi <b>Sẵn sàng thử nghiệm</b>
         <span class="en">(Ready for testing)</span>; chưa có thì bấm <b>Thêm</b> <span class="en">(Add)</span>.
-      <span class="d"><code>pages_messaging</code> · <code>pages_read_engagement</code> · <code>pages_manage_metadata</code> · <code>pages_show_list</code></span>
-      <span class="d"><code>read_insights</code> – không bắt buộc (có thì số khách mới lấy từ Facebook).</span></li>
+      <span class="d"><code>pages_messaging</code> · <code>pages_read_engagement</code> · <code>pages_manage_metadata</code> · <code>pages_show_list</code></span></li>
   </ol><p class="tip">💡 Thêm quyền sau → phải làm lại Bước 4 để token mới có quyền đó.</p></div></details>
 
   <details id="b4"><summary><span class="step">Bước 4</span>Lấy Page Token</summary><div><ol class="st">

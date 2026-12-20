@@ -2,16 +2,16 @@
 
 Việc "daily" (mỗi `tick`, tối đa một việc chờ trong hàng đợi), cho mọi page có token (bật hay tắt):
 1. bỏ qua page đang chờ thử lại (`jobs_retry_at`);
-2. chưa gieo (`seeded_at` trống, ví dụ page chuyển từ 1.x) → gieo trước, rồi mới tự đếm;
-3. đã xong hôm nay (`jobs_day` = hôm nay) → thôi;
-4. thống kê khách mới (`stats.daily_job`); nếu bật "khách hay hỏi gì": đọc + phân loại tin, rồi gửi báo cáo tuần
+2. đã xong hôm nay (`jobs_day` = hôm nay) → thôi;
+3. nếu bật "khách hay hỏi gì": đọc + phân loại tin, rồi gửi báo cáo tuần
    (đúng thứ tự này để tin Chủ nhật 23:59 có trong báo cáo thứ Hai);
-5. mọi bước xong (hoặc Facebook không cho đọc nội dung tin) → ghi `jobs_day` = hôm nay, xoá `jobs_retry_at`.
+4. mọi bước xong (hoặc Facebook không cho đọc nội dung tin, hoặc page không bật "khách hay hỏi gì") → ghi
+   `jobs_day` = hôm nay, xoá `jobs_retry_at`.
 Lỗi → thử lại sau 10, 20, 40, rồi 60 phút; Facebook giới hạn → chờ tới 0 giờ hôm sau. `jobs_day` không bao giờ
 được ghi khi lỗi. Sau vòng các page: dọn dữ liệu cũ một lần mỗi ngày, rồi kiểm tra bản mới (`updates`, nếu có).
 
 `topic_jobs` chỉ được nạp (import) trong luồng nền, ở lần đầu cần tới.
-Module này chỉ ghi các cột page_runtime: jobs_day, jobs_retry_at (seeded_at/insights_ok do new_customer_stats).
+Module này chỉ ghi các cột page_runtime: jobs_day, jobs_retry_at.
 """
 import importlib
 import queue
@@ -19,7 +19,6 @@ import threading
 from datetime import datetime, timedelta
 
 import core
-import new_customer_stats
 
 BACKOFF_MINUTES = (10, 20, 40, 60)
 NO_CONTENT = "no_content_permission"
@@ -42,12 +41,11 @@ def _next_vn_midnight(now):
 
 
 class Jobs:
-    def __init__(self, store, log, send=core.zalo_send_all, clock=None, stats=None, topics=None, updates=None):
+    def __init__(self, store, log, send=core.zalo_send_all, clock=None, topics=None, updates=None):
         self.store = store
         self.log = log
         self.send = send
         self.clock = clock or (lambda: datetime.now(core.VN_TZ))
-        self.stats = stats or new_customer_stats
         self._topics = topics
         self.updates = updates    # update_check.UpdateChecker hoặc None (test: không hỏi GitHub)
         self._topics_missing = False
@@ -85,9 +83,6 @@ class Jobs:
     def run_topics_now(self, page_id):
         self._queue.put(("topics", page_id))
 
-    def seed_page(self, page_id):
-        self._queue.put(("seed", page_id))
-
     def wait_idle(self, timeout):
         """True khi hàng đợi trống và luồng nền rảnh (dùng trong test)."""
         q = self._queue
@@ -115,8 +110,6 @@ class Jobs:
                     self._daily()
                 elif item[0] == "topics":
                     self._topics_now(item[1])
-                elif item[0] == "seed":
-                    self._seed_now(item[1])
             except Exception as e:  # noqa: BLE001 – luồng nền không bao giờ chết
                 self._log("Việc nền gặp lỗi không lường trước.", detail=repr(e))
             finally:
@@ -163,13 +156,8 @@ class Jobs:
         retry_at = rt.get("jobs_retry_at")
         if retry_at and now < datetime.fromisoformat(retry_at):
             return
-        if not rt.get("seeded_at"):
-            self.stats.seed_page(self.store, pid, page["fb_page_id"], page["token"], now)
         if rt.get("jobs_day") == today:
             return
-        result = self.stats.daily_job(self.store, page, now) or {}
-        if not result.get("ok"):
-            raise _Failed(bool(result.get("rate_limited")))
         if page.get("topics_enabled"):
             topics = self._topic_module()
             if topics is not None:
@@ -210,12 +198,3 @@ class Jobs:
                 self._log("Chưa đọc được tin khách, sẽ thử lại sau.", detail=repr(r), page_id=page_id)
         except Exception as e:  # noqa: BLE001
             self._log("Chưa đọc được tin khách, sẽ thử lại sau.", detail=repr(e), page_id=page_id)
-
-    def _seed_now(self, page_id):
-        page = self._page_with_token(page_id)
-        if not page:
-            return
-        try:
-            self.stats.seed_page(self.store, page_id, page["fb_page_id"], page["token"], self.clock())
-        except Exception as e:  # noqa: BLE001
-            self._log("Chưa ghi nhận được hội thoại cũ của page, sẽ thử lại sau.", detail=repr(e), page_id=page_id)

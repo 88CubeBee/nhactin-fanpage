@@ -9,7 +9,6 @@
 from datetime import datetime
 
 import core
-import update_check
 import zalo_bots
 
 _HEADS = {
@@ -78,8 +77,9 @@ def update_message(page_names, old, new):
 
 
 def new_version_message(current, latest, station):
-    """Tin "có bản mới" (update_check gửi một lần cho mỗi bản). Không liệt kê page; ký tên để biết máy nào cần lên."""
-    lines = [f"🆕 CÓ BẢN MỚI {latest}", f"🔹 Đang dùng bản {current}", f"🔹 Tải tại: {update_check.RELEASES_URL}"]
+    """Tin "có bản mới" (update_check gửi một lần cho mỗi bản). Không liệt kê page; ký tên để biết máy nào cần lên.
+    Không kèm link tải: tin tới cả nhóm Zalo, người quản lý app tự xem thay đổi và quyết định trong app."""
+    lines = [f"🆕 CÓ BẢN MỚI {latest}", f"🔹 Đang dùng bản {current}", "🔹 Xem thay đổi: Cài đặt → Bản mới"]
     station = (station or "").strip()
     if station:
         lines.append(f"— {station}")

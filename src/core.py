@@ -292,14 +292,13 @@ def summarize_today(conversation_pages, since_utc, today_utc=None):
     """Tổng hợp tin chưa đọc từ since_utc trên các trang hội thoại (mới nhất trước).
 
     today_utc (0 giờ hôm nay, chỉ khi since_utc lùi về hôm qua để nhắc tin tồn qua đêm): khách có tin chưa đọc cũ nhất
-    trước mốc này được đếm vào "tu_hom_qua"; conv_ids chỉ giữ hội thoại cập nhật từ mốc này (đếm khách mới theo ngày).
+    trước mốc này được đếm vào "tu_hom_qua".
 
     Trả về {"khach": số khách, "tin": tổng tin chưa đọc,
             "times": [[giờ các tin chưa đọc của từng khách], ...] hoặc None nếu không có giờ tin,
-            "conv_ids": [id mọi hội thoại có cập nhật hôm nay, kể cả đã đọc],
             "tu_hom_qua": số khách chờ từ hôm qua (0 khi không có today_utc)}.
     """
-    khach, tin, times, have_times, conv_ids, from_yesterday = 0, 0, [], True, [], 0
+    khach, tin, times, have_times, from_yesterday = 0, 0, [], True, 0
     for page in conversation_pages:
         stop = False
         for c in page:
@@ -307,8 +306,6 @@ def summarize_today(conversation_pages, since_utc, today_utc=None):
             if updated < since_utc:
                 stop = True
                 break
-            if c.get("id") and (today_utc is None or updated >= today_utc):
-                conv_ids.append(str(c["id"]))
             n = int(c.get("unread_count") or 0)
             if n <= 0:
                 continue
@@ -327,7 +324,7 @@ def summarize_today(conversation_pages, since_utc, today_utc=None):
                 from_yesterday += 1
         if stop:
             break
-    return {"khach": khach, "tin": tin, "times": times if have_times else None, "conv_ids": conv_ids,
+    return {"khach": khach, "tin": tin, "times": times if have_times else None,
             "tu_hom_qua": from_yesterday}
 
 
@@ -393,43 +390,6 @@ def fetch_summary(page_id, token, now=None, carry_over_until=""):
     return summarize_today(_iter_conversation_pages(page_id, token, "unread_count,updated_time"), since, today)
 
 
-INSIGHTS_NEW_CONV_METRIC = "page_messages_new_conversations_unique"
-
-
-def _vn_midnight(day):
-    """'YYYY-MM-DD' → 00:00 giờ VN của ngày đó (datetime có múi giờ)."""
-    return datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=VN_TZ)
-
-
-def fetch_insights_new_conversations(page_id, token, since_day, until_day):
-    """Số khách nhắn mới mỗi ngày theo Facebook: {'YYYY-MM-DD': số}, cho các ngày since_day..until_day.
-
-    since/until gửi lên Graph dạng Unix timestamp (00:00 VN của since_day và của ngày sau until_day).
-    `end_time` của Meta là LÚC KẾT THÚC kỳ ngày (nửa đêm giờ Thái Bình Dương) → ngày = ngày UTC của end_time trừ 1.
-    Ngày của Facebook theo giờ Thái Bình Dương, không phải giờ VN (xấp xỉ chấp nhận được).
-    Facebook từ chối (thiếu quyền read_insights, page < 100 lượt thích…) → FbError.
-    """
-    page_id, token = page_id.strip(), token.strip()
-    since = int(_vn_midnight(since_day).timestamp())
-    until = int((_vn_midnight(until_day) + timedelta(days=1)).timestamp())
-    params = urllib.parse.urlencode({"metric": INSIGHTS_NEW_CONV_METRIC, "period": "day",
-                                     "since": since, "until": until, "access_token": token})
-    js = fb_get(f"{GRAPH_BASE}/{page_id}/insights?{params}", token)
-    out = {}
-    for metric in js.get("data") or []:
-        if metric.get("name") != INSIGHTS_NEW_CONV_METRIC:
-            continue
-        for v in metric.get("values") or []:
-            try:
-                day = (parse_fb_time(v["end_time"]).astimezone(timezone.utc).date() - timedelta(days=1)).isoformat()
-                value = int(v.get("value") or 0)
-            except (KeyError, TypeError, ValueError):
-                continue  # dòng lạ của Facebook: bỏ qua, không làm hỏng cả kết quả
-            if since_day <= day <= until_day:
-                out[day] = value
-    return out
-
-
 def fetch_customer_messages(page_id, token, since_utc, until_utc):
     """Tin KHÁCH gửi (không lấy tin của page) có since_utc <= giờ gửi < until_utc.
 
@@ -455,20 +415,6 @@ def fetch_customer_messages(page_id, token, since_utc, until_utc):
                     out.append({"id": str(m.get("id", "")), "conv_id": str(c.get("id", "")),
                                 "text": text, "created": created})
     return out, paging["more"]
-
-
-def fetch_conversation_ids(page_id, token, since_utc, max_pages=40):
-    """[(conv_id, updated_time)] của mọi hội thoại cập nhật từ since_utc (mới nhất trước), tối đa max_pages trang."""
-    page_id, token = page_id.strip(), token.strip()
-    out = []
-    for page in _iter_conversation_pages(page_id, token, "id,updated_time", max_pages=max_pages):
-        for c in page:
-            updated = parse_fb_time(c["updated_time"])
-            if updated < since_utc:
-                return out
-            if c.get("id"):
-                out.append((str(c["id"]), updated))
-    return out
 
 
 def fetch_unread_today(page_id, token, now=None):
@@ -641,7 +587,7 @@ HELP_TOKEN, HELP_PERMISSION, HELP_PAGE_ID, HELP_ZALO, HELP_NETWORK, HELP_LIMIT =
 
 # Tên quyền Facebook nằm trong câu báo lỗi (vd "Requires pages_messaging permission"). Tên quyền luôn viết
 # thường; link tham khảo kèm theo (vd "...#reference-PAGES_ACCESS") bị bỏ trước khi tìm, kẻo nhận nhầm là quyền.
-_PERM_RE = re.compile(r"\b(pages_[a-z_]+|read_insights)\b")
+_PERM_RE = re.compile(r"\b(pages_[a-z_]+)\b")
 _URL_RE = re.compile(r"https?://\S+")
 
 
@@ -657,6 +603,11 @@ def friendly_error(e):
             # Token dán thiếu/thừa ký tự (thường do bôi đen tay một phần ô token).
             return ("Token dán vào bị thiếu hoặc sai ký tự. Chép lại bằng nút sao chép cạnh ô token rồi dán."
                     ), HELP_TOKEN
+        if "impersonat" in text:
+            # #190 "…permission(s) must be granted before impersonating a user's page": token còn hạn nhưng
+            # tài khoản chưa cấp cho ứng dụng quyền với page này (lúc Kết nối không tick page ở bước chọn Trang).
+            return ("Ứng dụng Facebook chưa được cấp quyền với page này. Bấm Kết nối lại, tick cả page này ở "
+                    "danh sách Trang, bấm tới hết rồi Tạo token mới."), HELP_PERMISSION
         if e.code in (190, 102):
             return "Token Facebook không còn dùng được. Cần lấy token mới.", HELP_TOKEN
         if e.is_rate_limit:

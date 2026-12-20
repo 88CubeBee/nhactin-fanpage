@@ -56,16 +56,18 @@ class StaticUiTests(unittest.TestCase):
         self.assertEqual(len(re.findall(r"\bfetch\(", js)), 1, "chỉ gọi fetch trong một hàm bọc duy nhất")
         self.assertIn("Đã có thay đổi ở tab khác. Bấm Tải lại.", js)
         self.assertIn("Mở lại từ icon lá cờ ở khay", js)
-        self.assertIn("createElementNS", js)
 
     def test_page_tabs_have_deep_links_and_labels(self):
         js = read("app.js")
-        for suffix in ("/khach-moi", "/chu-de", "/cai-dat"):
-            self.assertIn(suffix, js.replace('"khach-moi"', '"/khach-moi"').replace('"chu-de"', '"/chu-de"')
-                          .replace('"cai-dat"', '"/cai-dat"'), suffix)
+        for suffix in ("/chu-de", "/cai-dat"):
+            self.assertIn(suffix, js.replace('"chu-de"', '"/chu-de"').replace('"cai-dat"', '"/cai-dat"'), suffix)
         self.assertRegex(js, r"#\\/page\\/\(\\d\+\)\(\?:\\/\(khach-moi\|chu-de\|cai-dat\)\)")
-        for text in ("Tổng quan", "Khách mới", "Khách hay hỏi gì", "Cài đặt page", "Kiểm tra ngay", "Bật đếm chủ đề"):
+        for text in ("Tổng quan", "Khách hay hỏi gì", "Cài đặt page", "Kiểm tra ngay", "Bật đếm chủ đề"):
             self.assertIn(f'"{text}"', js, text)
+        # "Khách mới" đã bỏ: không còn thẻ/API/biểu đồ; link cũ .../khach-moi chuyển về Tổng quan của page
+        for gone in ('"Khách mới"', "/stats", "barChart", "can_read_insights"):
+            self.assertNotIn(gone, js, gone)
+        self.assertIn('pageMatch[2] === "khach-moi"', js)
         self.assertIn('"progress"', js)
         self.assertIn('role: "tab"', js)
         self.assertIn('"aria-selected"', js)
@@ -141,7 +143,7 @@ class StaticUiTests(unittest.TestCase):
                     used.add(name)
         # class chỉ dùng làm móc JS / ngữ nghĩa, không cần quy tắc CSS
         exempt = {"stale", "form", "gone", "others", "vars", "tpl-editor", "picker", "pc-status", "recipient-card",
-                  "topic-group", "term-main", "chart-box", "hide-sm", "single", "inline", "four", "warn", "center",
+                  "topic-group", "term-main", "hide-sm", "single", "inline", "warn", "center",
                   "indent", "kinds", "compact", "value", "name", "rank", "count", "icon", "title", "text", "label",
                   "small", "muted", "ok", "error", "dirty-text", "spacer"}
         missing = sorted(c for c in used - exempt if not re.search(r"\." + re.escape(c) + r"\b", css))
@@ -162,6 +164,42 @@ class StaticUiTests(unittest.TestCase):
         self.assertIn("start.value >= carryAt.value", js)
         self.assertIn("tin tối qua sẽ không được nhắc", js)
         self.assertIn("Chọn giờ cho mục “Tin chưa đọc từ tối qua”", js)
+
+    def test_new_version_is_quiet_but_visible_and_lists_every_newer_release(self):
+        js = read("app.js")
+        css = read("style.css")
+        for needle in ('"/api/update/check"', "Kiểm tra bản mới", "Đang dùng bản mới nhất", "Xem đủ trên GitHub",
+                       "có bản ", 'a[data-route="cai-dat"]', 'id: "ban-moi"', "releaseNotes(", "nav-dot",
+                       "update-note"):
+            self.assertIn(needle, js, needle)
+        self.assertNotIn("updateBanner", js)  # dải to ở Tổng quan đã thay bằng một dòng nhỏ
+        notes = re.search(r"\.release-notes\s*\{([^}]*)\}", css)
+        self.assertIsNotNone(notes)
+        self.assertRegex(notes.group(1), r"max-height:\s*2[0-4]\dpx")
+        self.assertIn("overflow: auto", notes.group(1))
+        self.assertRegex(css, r"\.nav-dot\s*\{")
+
+    def test_install_button_asks_first_shows_progress_and_manual_link(self):
+        js = read("app.js")
+        block = re.search(r"function installBlock\(appInfo\) \{(.*?)\n\}\n", js, re.S)
+        self.assertIsNotNone(block)
+        body = block.group(1)
+        for needle in ('"/api/update/install"', "Tải và cài bản ", "askConfirm(", "appInfo.can_install",
+                       "chỉ có ở bản exe", '"progress"', "Tải tay ở GitHub", "manual_url", '"/api/state"',
+                       "cài đặt giữ nguyên"):
+            self.assertIn(needle, body, needle)
+        # chỉ gọi cài SAU khi người dùng bấm "Tải và cài" trong hộp xác nhận
+        self.assertLess(body.index("askConfirm("), body.index('"/api/update/install"'))
+        self.assertIn("if (!ok) return;", body)
+        # tab cũ mất phiên vì bản mới đã lên → báo "đang mở bản mới" chứ không phải "phiên hết"
+        self.assertIn("restartingTo", js[js.index("function showGone"):])
+        self.assertRegex(read("style.css"), r"\.install\b")
+        # bấm ở tab thứ hai khi đang cài → hiện tiến độ của lượt đang chạy, không hiện lỗi
+        self.assertIn('e.code === "busy"', body)
+        self.assertIn("follow(s.app.install)", body)
+        # app tắt giữa lúc tải → thôi hỏi, không để thanh tiến độ đứng mãi
+        self.assertIn("INSTALL_POLL_FAILS", body)
+        self.assertIn("stopPoll();", body)
 
 
 if __name__ == "__main__":

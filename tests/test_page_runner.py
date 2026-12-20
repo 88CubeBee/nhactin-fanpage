@@ -25,8 +25,8 @@ from store import Store  # noqa: E402
 VN = core.VN_TZ
 T0 = datetime(2026, 12, 15, 9, 0, tzinfo=VN)
 ZALO = "z" * 25
-UNREAD = {"khach": 1, "tin": 2, "times": None, "conv_ids": ["c1", "c2"]}
-ZERO = {"khach": 0, "tin": 0, "times": None, "conv_ids": ["c1"]}
+UNREAD = {"khach": 1, "tin": 2, "times": None}
+ZERO = {"khach": 0, "tin": 0, "times": None}
 
 
 def wait_for(cond, timeout=5.0):
@@ -118,7 +118,6 @@ class RunnerCase(unittest.TestCase):
         self.log = FakeLog()
         self.fetch = FakeFetch()
         self.send = FakeSend()
-        self.seen = []
         self._n = 0
 
     def add_page(self, fb_id, name=None, recipients=None, **fields):
@@ -131,10 +130,10 @@ class RunnerCase(unittest.TestCase):
         f.update(fields)
         return self.store.add_page(f, recipients)
 
-    def runner(self, on_seen=None, max_workers=4, store=None):
+    def runner(self, max_workers=4, store=None):
         r = PageRunner(store or self.store, self.log, send=self.send, fetch=self.fetch,
                        get_name=lambda pid, tok: "Tên từ Facebook", clock=self.clock,
-                       max_workers=max_workers, on_seen=on_seen)
+                       max_workers=max_workers)
         self.addCleanup(r.shutdown)
         self.addCleanup(r.wait_idle, 5)
         return r
@@ -266,7 +265,7 @@ class PersistenceTests(RunnerCase):
         self.run_tick(r)
         self.assertEqual(len(self.send.sent), 1)
         self.clock.t = datetime(2026, 12, 16, 0, 1, tzinfo=VN)
-        self.fetch.result["1566"] = {"khach": 0, "tin": 0, "times": None, "conv_ids": []}
+        self.fetch.result["1566"] = {"khach": 0, "tin": 0, "times": None}
         self.run_tick(r)
         self.assertEqual(self.fetch.count("1566"), 2)
         self.assertEqual(len(self.send.sent), 1, self.send.sent)
@@ -283,7 +282,7 @@ class PersistenceTests(RunnerCase):
         self.run_tick(r)
         self.assertEqual(self.fetch.count("1566"), 1)
         self.clock.t = datetime(2026, 12, 16, 1, 0, tzinfo=VN)
-        self.fetch.result["1566"] = {"khach": 0, "tin": 0, "times": None, "conv_ids": []}
+        self.fetch.result["1566"] = {"khach": 0, "tin": 0, "times": None}
         self.run_tick(r)
         self.assertEqual(self.fetch.count("1566"), 2)  # 01:00 vẫn trong ca
         self.assertEqual(len(self.send.sent), 1)       # không có tin "đã đọc hết" giả sau 0 giờ
@@ -530,34 +529,6 @@ class ControlTests(RunnerCase):
         self.assertEqual(s["checked_at"], T0.isoformat())
         self.assertIn(s["status"], page_runner.STATUSES)
         self.assertEqual(r.tray_state(), "unread")
-
-    def test_on_seen_receives_conv_ids(self):
-        a = self.add_page("1001")
-        self.fetch.result["1001"] = {"khach": 0, "tin": 0, "times": None, "conv_ids": ["t_1", "t_2"]}
-        r = self.runner(on_seen=lambda pid, ids: self.seen.append((pid, list(ids))))
-        r.start_all()
-        self.run_tick(r)
-        self.assertEqual(self.seen, [(a, ["t_1", "t_2"])])
-
-    def test_on_seen_error_logged_status_unchanged(self):
-        a = self.add_page("1001")
-
-        def boom(pid, ids):
-            raise sqlite3.OperationalError("locked")
-
-        r = self.runner(on_seen=boom)
-        r.start_all()
-        self.run_tick(r)
-        self.assertEqual(self.state_of(r, a)["status"], "ok")
-        self.assertTrue(any(line[0] == a for line in self.log.lines))
-
-    def test_on_seen_not_called_when_fetch_fails(self):
-        self.add_page("1001")
-        self.fetch.result["1001"] = core.NetError("down")
-        r = self.runner(on_seen=lambda pid, ids: self.seen.append(pid))
-        r.start_all()
-        self.run_tick(r)
-        self.assertEqual(self.seen, [])
 
     def test_shutdown_then_tick_never_raises(self):
         self.add_page("1001")
